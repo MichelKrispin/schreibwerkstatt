@@ -21,6 +21,7 @@ Wenn du später zur Werkstatt zurückkehrst, verwende dieselbe Adresse und dasse
   Im **Bücherregal** kannst du ein eigenes Projekt anlegen und zwischen Projekten wechseln.
 - Unter **Geschichte** bearbeitest du die Prämisse, den Plot und die Szenen.
   Im **Szenenplan** legst du die Reihenfolge, den Arbeitsstand und die beteiligten Figuren fest.
+  Über **Szene löschen** entfernst du eine Szene samt Text, Notizen und früheren Fassungen.
 - Im Bereich **Text** schreibst du an der Szene.
   Unter **Überarbeiten** kannst du eine Textfassung sichern oder wiederherstellen.
   Beim Wiederherstellen wird vorher auch die aktuelle Fassung gesichert.

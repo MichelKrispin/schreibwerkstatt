@@ -22,7 +22,8 @@ export function unpack(raw){
     !Array.isArray(p.scenes)||!p.scenes.every(s=>strings(s,['id','part','title','summary','purpose','question','text','next','status'])))throw invalid();
   const personIds=new Set(p.people.map(c=>c.id));
   const sceneIds=new Set(p.scenes.map(s=>s.id));
-  if(personIds.size!==p.people.length||sceneIds.size!==p.scenes.length||!sceneIds.has(p.last)||
+  const hasValidLastScene=sceneIds.size?sceneIds.has(p.last):p.last==='';
+  if(personIds.size!==p.people.length||sceneIds.size!==p.scenes.length||!hasValidLastScene||
     !p.scenes.every(s=>sceneStatuses.includes(s.status)&&Array.isArray(s.cast)&&s.cast.every(id=>personIds.has(id))&&
       Array.isArray(s.versions)&&s.versions.every(v=>strings(v,['date','text'])&&Number.isFinite(Date.parse(v.date)))))throw invalid();
   return {...p,id:uid(),rev:0,title:p.title+' (Import)'};

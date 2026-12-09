@@ -49,3 +49,62 @@ button:disabled {
 #import-error:not(:empty) {
   margin-top: 8px;
 }
+
+@media (max-width: 700px), (pointer: coarse) and (max-width: 980px) {
+  html, body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    --gutter: clamp(16px, 5vw, 46px);
+    position: relative;
+    top: var(--app-top, 0px);
+    display: grid;
+    grid-template:
+      "header" auto
+      "error" auto
+      "workspace" minmax(0, 1fr)
+      "status" auto
+      "navigation" auto
+      / minmax(0, 1fr);
+    height: 100vh;
+    height: var(--app-height, 100dvh);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  header {
+    grid-area: header;
+    padding: 10px var(--gutter);
+  }
+
+  #save-error {
+    grid-area: error;
+    position: static;
+    margin: 8px var(--gutter);
+  }
+
+  main {
+    grid-area: workspace;
+    overflow: hidden auto;
+    overscroll-behavior: none;
+    padding-inline: var(--gutter);
+    scroll-padding-block: 12px;
+  }
+
+  #prose {
+    min-height: calc(var(--app-height, 100dvh) * .43);
+  }
+
+  footer {
+    grid-area: status;
+    padding: 5px var(--gutter);
+  }
+
+  nav {
+    grid-area: navigation;
+    position: static;
+    transform: none;
+    width: 100%;
+  }
+}

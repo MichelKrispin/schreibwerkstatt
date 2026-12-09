@@ -65,7 +65,10 @@ function render(){
   $('nav').innerHTML=navItems.map(([n,i])=>'<button data-action="go" data-value="'+n+'" '+((view===n||(view==='Szene'&&n==='Geschichte'))?'aria-current="page"':'')+'><b aria-hidden="true">'+i+'</b>'+n+'</button>').join('');
   let h='';
   if(view==='Heute'){
-    h=heading('Schreibtisch',p.title)+'<section class="hero"><span class="eyebrow">Weiter bei · '+esc(s.part)+'</span><h2>'+esc(s.title||'Ohne Titel')+'</h2><p>'+esc(s.next||s.summary||'Was soll sich in dieser Szene verändern?')+'</p>'+btn('Weiterschreiben','open',s.id,'primary')+'</section><h2>Dein Manuskript</h2><p>'+p.scenes.length+' Szenen · '+p.scenes.filter(s=>s.text.trim()).length+' mit Text</p>'+item('Handlungsgerüst',p.premise||'Prämisse, Plot und Szenen','go','Geschichte')+item('Idee festhalten','Gedanken für später sammeln','ideas','');
+    const hero=s
+      ?'<span class="eyebrow">Weiter bei · '+esc(s.part)+'</span><h2>'+esc(s.title||'Ohne Titel')+'</h2><p>'+esc(s.next||s.summary||'Was soll sich in dieser Szene verändern?')+'</p>'+btn('Weiterschreiben','open',s.id,'primary')
+      :'<h2>Noch keine Szene</h2>'+btn('Erste Szene anlegen','addScene','','primary');
+    h=heading('Schreibtisch',p.title)+'<section class="hero">'+hero+'</section><h2>Dein Manuskript</h2><p>'+p.scenes.length+' Szenen · '+p.scenes.filter(s=>s.text.trim()).length+' mit Text</p>'+item('Handlungsgerüst',p.premise||'Prämisse, Plot und Szenen','go','Geschichte')+item('Idee festhalten','Gedanken für später sammeln','ideas','');
   }else if(view==='Geschichte'){
     h=heading('Handlungsgerüst',p.title)+'<details><summary>Grundidee und Plot bearbeiten</summary>'+field('title','Projekttitel',p.title,false)+field('premise','Prämisse',p.premise)+field('theme','Thema oder zentrale Frage',p.theme)+field('plot','Plot und Wendepunkte',p.plot)+'</details>';
     let part=null;
@@ -81,6 +84,7 @@ function render(){
     }else if(tab==='Plan'){
       const position=p.scenes.indexOf(s);
       h+=field('title','Szenentitel',s.title,false)+field('part','Abschnitt',s.part,false)+field('summary','Was geschieht?',s.summary)+field('purpose','Was verändert sich?',s.purpose)+field('question','Offene Frage',s.question)+'<label for="state">Arbeitsstand</label><select id="state" data-field="status">'+sceneStatuses.map(v=>'<option '+(s.status===v?'selected':'')+'>'+v+'</option>').join('')+'</select><h2>Figuren der Szene</h2>'+p.people.map(c=>'<label class="cast"><input type="checkbox" data-cast="'+esc(c.id)+'" '+(s.cast.includes(c.id)?'checked':'')+'> '+esc(c.name||'Neue Figur')+'</label>').join('')+btn('Figuren bearbeiten','scenePeople')+'<h2>Reihenfolge</h2><p id="scene-position" role="status">Szene '+(position+1)+' von '+p.scenes.length+'</p><div class="row">'+btn('Eine Szene früher','move','-1','',position===0?'disabled':'')+btn('Eine Szene später','move','1','',position===p.scenes.length-1?'disabled':'')+'</div>';
+      h+='<p>'+btn('Szene löschen','deleteScene','','error')+'</p>';
     }else{
       h+='<p>Halte vor einem neuen Durchgang die aktuelle Textfassung fest.</p>'+btn('Textfassung sichern','version')+field('question','Überarbeitungsfrage',s.question)+field('next','Nächster Schritt',s.next)+'<h2>Frühere Fassungen</h2>'+(s.versions.map((v,i)=>'<details><summary>'+esc(new Date(v.date).toLocaleString('de-DE'))+'</summary><p class="version-text">'+esc(v.text||'(Leerer Text)')+'</p>'+btn('Als aktuellen Text übernehmen','restore',i)+'</details>').reverse().join('')||'<p>Noch keine Fassung gesichert.</p>');
     }
@@ -95,13 +99,17 @@ function render(){
         '<p>'+btn('Figur löschen','deletePerson','','error')+'</p>'+
         '</details>';
     }).join('');
-    h=(materialReturn?btn('‹ Zurück zur Szene','plan',s.id,'back'):'')+
+    h=(materialReturn&&s?btn('‹ Zurück zur Szene','plan',s.id,'back'):'')+
       heading(p.title,'Figuren und Ideen')+cards+btn('+ Figur anlegen','addPerson')+
       field('ideas','Ideenspeicher',p.ideas);
   }else if(view==='Regal'){
     h=heading('Bücherregal','Deine Projekte')+projects.map(q=>item(q.title,q.scenes.length+' Szenen'+(q===p?' · geöffnet':'')+(saves.get(q.id)?.error?' · Änderungen nicht gespeichert':''),'switch',q.id)).join('')+'<form id="newProject"><h2>Neues Projekt</h2><label for="newTitle">Arbeitstitel</label><input id="newTitle" required maxlength="200"><p><button class="primary">Projekt anlegen</button></p></form>'+importUI();
   }else{
-    h=heading(p.title,'Exportieren')+'<p>Speichere eine Datei. Für Feedback kannst du sie anschließend im Chat anhängen.</p>'+item('Gesamtes Projekt','Markdown · Plot, Figuren, Szenen, Manuskript und Notizen','export','full')+item('Aktuelle Szene','Markdown · '+s.title+' samt Kontext','export','scene')+item('Nur das Manuskript','Markdown · Lesefassung in Szenenreihenfolge','export','text')+item('Projektsicherung','JSON · einschließlich aller Textfassungen','export','backup')+importUI();
+    h=heading(p.title,'Exportieren')+'<p>Speichere eine Datei. Für Feedback kannst du sie anschließend im Chat anhängen.</p>'+
+      item('Gesamtes Projekt','Markdown · Plot, Figuren, Szenen, Manuskript und Notizen','export','full')+
+      (s?item('Aktuelle Szene','Markdown · '+s.title+' samt Kontext','export','scene')+
+        item('Nur das Manuskript','Markdown · Lesefassung in Szenenreihenfolge','export','text'):'')+
+      item('Projektsicherung','JSON · einschließlich aller Textfassungen','export','backup')+importUI();
   }
   page.innerHTML=h;
 }
@@ -110,6 +118,7 @@ function go(v){
   view=v;
   render();
   $('h1').focus({preventScroll:true});
+  page.scrollTop=0;
   window.scrollTo(0,0);
 }
 function rememberProject(){
@@ -126,6 +135,25 @@ function choose(q){
   updateSaveStatus();
 }
 function version(s){s.versions.push({date:new Date().toISOString(),text:s.text})}
+function fitVisibleViewport(){
+  const viewport=window.visualViewport;
+  if(!viewport)return;
+  const style=document.documentElement.style;
+  function update(){
+    // The on-screen keyboard can resize and shift only the visual viewport.
+    if(viewport.scale===1&&viewport.height<window.innerHeight){
+      style.setProperty('--app-height',viewport.height+'px');
+      style.setProperty('--app-top',viewport.offsetTop+'px');
+    }else{
+      style.removeProperty('--app-height');
+      style.removeProperty('--app-top');
+    }
+  }
+  viewport.addEventListener('resize',update);
+  viewport.addEventListener('scroll',update);
+  update();
+}
+fitVisibleViewport();
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!b||!p)return;
@@ -146,7 +174,7 @@ document.addEventListener('click',e=>{
     $('.tabs [aria-pressed="true"]').focus({preventScroll:true});
     if(v==='Text'&&savedCursor?.id===s.id)$('#prose').setSelectionRange(savedCursor.pos,savedCursor.pos);
   }
-  if(a==='addScene'){const n=scene('Neue Szene',p.scenes.at(-1).part);p.scenes.push(n);p.last=n.id;save();tab='Plan';go('Szene');$('#title').select()}
+  if(a==='addScene'){const n=scene('Neue Szene',p.scenes.at(-1)?.part);p.scenes.push(n);p.last=n.id;save();tab='Plan';go('Szene');$('#title').select()}
   if(a==='move'){
     const from=p.scenes.indexOf(s),to=from+Number(v);
     if(to<0||to>=p.scenes.length)return;
@@ -159,6 +187,17 @@ document.addEventListener('click',e=>{
     later.disabled=to===p.scenes.length-1;
     if(to===0)later.focus({preventScroll:true});
     if(to===p.scenes.length-1)earlier.focus({preventScroll:true});
+  }
+  if(a==='deleteScene'){
+    const title=s.title||'Ohne Titel';
+    if(!window.confirm('Szene „'+title+'“ löschen?\n\nAuch ihr Text, ihre Notizen und früheren Fassungen werden gelöscht.'))return;
+    const index=p.scenes.indexOf(s);
+    p.scenes.splice(index,1);
+    p.last=(p.scenes[index]??p.scenes.at(-1))?.id??'';
+    if(savedCursor?.id===s.id)savedCursor=null;
+    materialReturn=false;
+    save();
+    go('Geschichte');
   }
   if(a==='addPerson'){personId=uid();p.people.push({id:personId,name:'Neue Figur',bio:''});save();render();page.querySelector('details[open] input').select()}
   if(a==='deletePerson'){
@@ -181,7 +220,7 @@ document.addEventListener('click',e=>{
   if(a==='restore'){const old=s.versions[Number(v)].text;version(s);s.text=old;save();tab='Text';render();$('#prose').focus()}
   if(a==='export'){
     const backup=v==='backup';
-    download(p.title+'-'+({backup:'Sicherung',full:'Projekt',scene:s.title,text:'Manuskript'}[v])+(backup?'.json':'.md'),backup?JSON.stringify({format:'schreibwerkstatt',version:1,project:p},null,2):markdown(p,v,s),backup?'application/json':'text/markdown;charset=utf-8');
+    download(p.title+'-'+({backup:'Sicherung',full:'Projekt',scene:s?.title,text:'Manuskript'}[v])+(backup?'.json':'.md'),backup?JSON.stringify({format:'schreibwerkstatt',version:1,project:p},null,2):markdown(p,v,s),backup?'application/json':'text/markdown;charset=utf-8');
   }
 });
 page.addEventListener('submit',e=>{
@@ -202,7 +241,11 @@ function editField(el){
 page.addEventListener('input',e=>{
   if(e.target.matches('input[data-field],textarea[data-field]'))editField(e.target);
 });
-page.addEventListener('focusout',e=>{if(e.target.id==='prose')savedCursor={id:active().id,pos:e.target.selectionStart}});
+page.addEventListener('focusout',e=>{
+  if(e.target.id!=='prose')return;
+  const s=active();
+  if(s)savedCursor={id:s.id,pos:e.target.selectionStart};
+});
 page.addEventListener('change',async e=>{
   const el=e.target;
   if(el.matches('select[data-field]'))editField(el);
