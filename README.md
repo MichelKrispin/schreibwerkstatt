@@ -19,6 +19,7 @@ Wenn du später zur Werkstatt zurückkehrst, verwende dieselbe Adresse und dasse
 - **Heute** führt zur zuletzt geöffneten Szene.
   Beim ersten Start ist das Beispielprojekt _Die Fundsache_ geöffnet.
   Im **Bücherregal** kannst du ein eigenes Projekt anlegen und zwischen Projekten wechseln.
+  Über **Zurück** kommst du zur vorherigen Ansicht. In der installierten Web-App kannst du dafür auch vom linken Bildschirmrand nach rechts wischen.
 - Unter **Geschichte** bearbeitest du die Prämisse, den Plot und die Szenen.
   Im **Szenenplan** legst du die Reihenfolge, den Arbeitsstand und die beteiligten Figuren fest.
   Über **Szene löschen** entfernst du eine Szene samt Text, Notizen und früheren Fassungen.

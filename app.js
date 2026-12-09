@@ -5,7 +5,6 @@ const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const key='werkstatt:'+new URL('.',import.meta.url).pathname;
 let projects=[],p,db;
 const saves=new Map();
-let materialReturn=false;
 let view='Heute', tab='Text',personId='',savedCursor=null;
 const active=()=>p.scenes.find(s=>s.id===p.last)||p.scenes[0];
 function updateSaveStatus(){
@@ -78,9 +77,9 @@ function render(){
     }
     h+='<p>'+btn('+ Szene anlegen','addScene')+'</p>';
   }else if(view==='Szene'){
-    h=btn('‹ Geschichte','go','Geschichte','back')+heading(s.part,s.title)+'<div class="tabs" role="group" aria-label="Szenenansicht">'+['Text','Plan','Überarbeiten'].map(t=>btn(t,'tab',t,t===tab?'selected':'','aria-pressed="'+(t===tab)+'"')).join('')+'</div>';
+    h=heading(s.part,s.title)+'<div class="tabs" role="group" aria-label="Szenenansicht">'+['Text','Plan','Überarbeiten'].map(t=>btn(t,'tab',t,t===tab?'selected':'','aria-pressed="'+(t===tab)+'"')).join('')+'</div>';
     if(tab==='Text'){
-      h+='<details><summary>Szenenkontext</summary><p>'+esc([s.summary,s.purpose,s.question].filter(Boolean).join('\n\n')||'Ergänze den Kontext im Szenenplan.')+'</p>'+p.people.filter(c=>s.cast.includes(c.id)).map(c=>'<p><b>'+esc(c.name)+'</b> · '+esc(c.bio)+'</p>').join('')+'</details>'+field('text','Manuskript',s.text,true,'prose')+field('next','Bei der nächsten Fahrt …',s.next);
+      h+='<details><summary>Szenenkontext</summary><p>'+esc([s.summary,s.purpose,s.question].filter(Boolean).join('\n\n')||'Ergänze den Kontext im Szenenplan.')+'</p>'+p.people.filter(c=>s.cast.includes(c.id)).map(c=>'<p><b>'+esc(c.name)+'</b> · '+esc(c.bio)+'</p>').join('')+'</details>'+field('text','Manuskript',s.text,true,'prose')+field('next','Beim nächsten Mal',s.next);
     }else if(tab==='Plan'){
       const position=p.scenes.indexOf(s);
       h+=field('title','Szenentitel',s.title,false)+field('part','Abschnitt',s.part,false)+field('summary','Was geschieht?',s.summary)+field('purpose','Was verändert sich?',s.purpose)+field('question','Offene Frage',s.question)+'<label for="state">Arbeitsstand</label><select id="state" data-field="status">'+sceneStatuses.map(v=>'<option '+(s.status===v?'selected':'')+'>'+v+'</option>').join('')+'</select><h2>Figuren der Szene</h2>'+p.people.map(c=>'<label class="cast"><input type="checkbox" data-cast="'+esc(c.id)+'" '+(s.cast.includes(c.id)?'checked':'')+'> '+esc(c.name||'Neue Figur')+'</label>').join('')+btn('Figuren bearbeiten','scenePeople')+'<h2>Reihenfolge</h2><p id="scene-position" role="status">Szene '+(position+1)+' von '+p.scenes.length+'</p><div class="row">'+btn('Eine Szene früher','move','-1','',position===0?'disabled':'')+btn('Eine Szene später','move','1','',position===p.scenes.length-1?'disabled':'')+'</div>';
@@ -99,8 +98,7 @@ function render(){
         '<p>'+btn('Figur löschen','deletePerson','','error')+'</p>'+
         '</details>';
     }).join('');
-    h=(materialReturn&&s?btn('‹ Zurück zur Szene','plan',s.id,'back'):'')+
-      heading(p.title,'Figuren und Ideen')+cards+btn('+ Figur anlegen','addPerson')+
+    h=heading(p.title,'Figuren und Ideen')+cards+btn('+ Figur anlegen','addPerson')+
       field('ideas','Ideenspeicher',p.ideas);
   }else if(view==='Regal'){
     h=heading('Bücherregal','Deine Projekte')+projects.map(q=>item(q.title,q.scenes.length+' Szenen'+(q===p?' · geöffnet':'')+(saves.get(q.id)?.error?' · Änderungen nicht gespeichert':''),'switch',q.id)).join('')+'<form id="newProject"><h2>Neues Projekt</h2><label for="newTitle">Arbeitstitel</label><input id="newTitle" required maxlength="200"><p><button class="primary">Projekt anlegen</button></p></form>'+importUI();
@@ -114,25 +112,100 @@ function render(){
   page.innerHTML=h;
 }
 function importUI(){return '<details><summary>Projektsicherung importieren</summary><label for="restoreFile">JSON-Datei als eigenes Projekt öffnen</label><input type="file" id="restoreFile" accept=".json,application/json"><div id="import-error" class="error" role="alert"></div></details>'}
-function go(v){
-  view=v;
+function appRoute(state=history.state){
+  return state?.app===key?state:null;
+}
+function recordRoute(replace){
+  const previous=appRoute();
+  const route={
+    app:key,
+    depth:previous?.depth??0,
+    projectId:p.id,
+    view,
+    sceneId:view==='Szene'?active().id:null,
+    tab:view==='Szene'?tab:null,
+  };
+  if(replace){
+    history.replaceState(route,'');
+    return;
+  }
+  if(previous&&['projectId','view','sceneId','tab'].every(name=>previous[name]===route[name]))return;
+  if(previous)history.replaceState({...previous,scrollTop:page.scrollTop,windowY:window.scrollY},'');
+  route.depth++;
+  history.pushState(route,'');
+}
+function showView({focusHeading=true,scrollTop=0,windowY=0}={}){
   render();
-  $('h1').focus({preventScroll:true});
-  page.scrollTop=0;
-  window.scrollTo(0,0);
+  $('#back').hidden=!appRoute()?.depth;
+  if(focusHeading)$('h1').focus({preventScroll:true});
+  page.scrollTop=scrollTop;
+  window.scrollTo(0,windowY);
+}
+function go(v,{focusHeading=true,replace=false}={}){
+  view=v;
+  recordRoute(replace);
+  showView({focusHeading});
 }
 function rememberProject(){
   try{return localStorage.getItem(key)}
   catch{return null}
 }
-function choose(q){
+function selectProject(q){
   p=q;
   try{localStorage.setItem(key,p.id)}catch{/* IndexedDB also works without this preference. */}
   personId='';
   savedCursor=null;
-  materialReturn=false;
-  go('Heute');
   updateSaveStatus();
+}
+function choose(q,navigationOptions){
+  selectProject(q);
+  go('Heute',navigationOptions);
+}
+function selectScene(id){
+  if(p.last===id)return;
+  p.last=id;
+  save();
+}
+let backPending=false;
+function back(){
+  if(!appRoute()?.depth||backPending)return;
+  backPending=true;
+  history.back();
+}
+window.addEventListener('popstate',e=>{
+  backPending=false;
+  const route=appRoute(e.state);
+  if(!p||!route)return;
+  const q=projects.find(project=>project.id===route.projectId);
+  if(!q)return go('Heute',{replace:true});
+  if(q!==p)selectProject(q);
+  if(route.view==='Szene'){
+    if(!p.scenes.some(s=>s.id===route.sceneId))return go('Geschichte',{replace:true});
+    selectScene(route.sceneId);
+    tab=route.tab;
+  }
+  view=route.view;
+  showView(route);
+});
+function enableEdgeSwipe(){
+  if(navigator.standalone!==true&&!matchMedia('(display-mode: standalone)').matches)return;
+  document.body.classList.add('edge-swipe');
+  let start;
+  window.addEventListener('pointerdown',e=>{
+    start=null;
+    if(e.pointerType!=='touch'||!e.isPrimary||e.clientX>24||!appRoute()?.depth||
+      e.target.closest('input,textarea,select,[contenteditable]'))return;
+    start={id:e.pointerId,x:e.clientX,y:e.clientY};
+  });
+  window.addEventListener('pointerup',e=>{
+    if(start?.id!==e.pointerId)return;
+    const distance=e.clientX-start.x;
+    const drift=Math.abs(e.clientY-start.y);
+    start=null;
+    if(distance>=64&&distance>drift*1.5)back();
+  });
+  window.addEventListener('pointercancel',()=>{start=null});
+  window.addEventListener('popstate',()=>{start=null});
 }
 function version(s){s.versions.push({date:new Date().toISOString(),text:s.text})}
 function fitVisibleViewport(){
@@ -142,8 +215,8 @@ function fitVisibleViewport(){
   function update(){
     // The on-screen keyboard can resize and shift only the visual viewport.
     if(viewport.scale===1&&viewport.height<window.innerHeight){
-      style.setProperty('--app-height',viewport.height+'px');
-      style.setProperty('--app-top',viewport.offsetTop+'px');
+      style.setProperty('--app-height',Math.round(viewport.height)+'px');
+      style.setProperty('--app-top',Math.round(viewport.offsetTop)+'px');
     }else{
       style.removeProperty('--app-height');
       style.removeProperty('--app-top');
@@ -154,22 +227,25 @@ function fitVisibleViewport(){
   update();
 }
 fitVisibleViewport();
+enableEdgeSwipe();
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!b||!p)return;
   const a=b.dataset.action,v=b.dataset.value,s=active();
   if(b.id==='shelf')return go('Regal');
-  if(a==='go'){materialReturn=false;go(v)}
-  if(a==='scenePeople'){materialReturn=true;go('Material')}
+  if(a==='back')return back();
+  if(a==='go')go(v);
+  if(a==='scenePeople')go('Material');
   if(a==='ideas'){go('Material');$('#ideas').focus()}
   if(a==='switch')choose(projects.find(q=>q.id===v));
   if(a==='plan'||a==='open'){
-    if(p.last!==v){p.last=v;save()}
+    selectScene(v);
     tab=a==='plan'?'Plan':'Text';
     go('Szene');
   }
   if(a==='tab'){
     tab=v;
+    recordRoute(true);
     render();
     $('.tabs [aria-pressed="true"]').focus({preventScroll:true});
     if(v==='Text'&&savedCursor?.id===s.id)$('#prose').setSelectionRange(savedCursor.pos,savedCursor.pos);
@@ -195,9 +271,8 @@ document.addEventListener('click',e=>{
     p.scenes.splice(index,1);
     p.last=(p.scenes[index]??p.scenes.at(-1))?.id??'';
     if(savedCursor?.id===s.id)savedCursor=null;
-    materialReturn=false;
     save();
-    go('Geschichte');
+    go('Geschichte',{replace:true});
   }
   if(a==='addPerson'){personId=uid();p.people.push({id:personId,name:'Neue Figur',bio:''});save();render();page.querySelector('details[open] input').select()}
   if(a==='deletePerson'){
@@ -217,7 +292,16 @@ document.addEventListener('click',e=>{
     nextControl.focus();
   }
   if(a==='version'){version(s);save();render();$('[data-action="version"]').focus({preventScroll:true})}
-  if(a==='restore'){const old=s.versions[Number(v)].text;version(s);s.text=old;save();tab='Text';render();$('#prose').focus()}
+  if(a==='restore'){
+    const old=s.versions[Number(v)].text;
+    version(s);
+    s.text=old;
+    save();
+    tab='Text';
+    recordRoute(true);
+    render();
+    $('#prose').focus();
+  }
   if(a==='export'){
     const backup=v==='backup';
     download(p.title+'-'+({backup:'Sicherung',full:'Projekt',scene:s?.title,text:'Manuskript'}[v])+(backup?'.json':'.md'),backup?JSON.stringify({format:'schreibwerkstatt',version:1,project:p},null,2):markdown(p,v,s),backup?'application/json':'text/markdown;charset=utf-8');
@@ -273,8 +357,10 @@ try{
   db=await import('./storage.js');
   projects=await db.loadProjects(example);
   const lastProject=rememberProject();
-  choose(projects.find(q=>q.id===lastProject)||projects[0]);
-  $('#shelf').disabled=false;
+  history.scrollRestoration='manual';
+  choose(projects.find(q=>q.id===lastProject)||projects[0],{focusHeading:false,replace:true});
+  $('#brand').hidden=true;
+  $('#shelf').hidden=false;
 }catch{
   page.textContent=window.isSecureContext
     ?'Die Werkstatt konnte den lokalen Speicher nicht öffnen. Erlaube Website-Daten im Browser und lade die Seite neu.'
