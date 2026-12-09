@@ -1,12 +1,31 @@
-import {example,project,scene,sceneStatuses,uid} from './sample.js';
-import {download,markdown,unpack} from './export.js';
-const $=q=>document.querySelector(q), page=$('#page'), status=$('#save');
-const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const key='werkstatt:'+new URL('.',import.meta.url).pathname;
-let projects=[],p,db;
-const saves=new Map();
-let view='Heute', tab='Text',personId='',savedCursor=null;
-const active=()=>p.scenes.find(s=>s.id===p.last)||p.scenes[0];
+import {example, project, scene, relationTypes, uid} from './sample.js';
+import {download, markdown, unpack} from './export.js';
+import {areas, defaultArea, home, href, readRoute, routeExists, sceneRoute, sceneTabs} from './routes.js';
+import {esc, link, nameOf, renderPage, renderSheet, titleOf} from './views.js';
+
+const $ = selector => document.querySelector(selector);
+const page = $('#page');
+const status = $('#save');
+const dialog = $('#sheet');
+const sheetBody = $('#sheet-body');
+const key = 'werkstatt:' + new URL('.', import.meta.url).pathname;
+const saves = new Map();
+const visits = new Map();
+const positions = new Map();
+let projects = [], p, db, entry;
+let writing = false;
+let backPending = false;
+let returningToEditor = false;
+let sheetOpener = null;
+let offline = 'Offline-Status wird geprüft …';
+const recent = () => p.scenes.find(s => s.id === p.last) ?? p.scenes[0];
+const currentScene = () => p.scenes.find(s => s.id === entry.route.sceneId);
+const projectFor = route => projects.find(q => q.id === route?.projectId);
+const valid = route => routeExists(projectFor(route), route);
+const appState = (state = history.state) => state?.app === key && state.route ? state : null;
+const tabKey = (id, area) => JSON.stringify([id, area]);
+const positionKey = state => JSON.stringify([state.id, href(state.route)]);
+const summary = s => ({id: s.id, route: s.route});
 function updateSaveStatus(){
   const state=saves.get(p.id);
   const error=state?.error;
@@ -46,352 +65,664 @@ function save(){
     updateUnloadWarning();
   });
 }
-function btn(label,action,value='',cls='',attrs=''){
-  return '<button class="'+cls+'" data-action="'+action+'" data-value="'+esc(value)+'" '+attrs+'>'+esc(label)+'</button>';
+
+function readPreference(name) {
+  try { return localStorage.getItem(name); }
+  catch { return null; }
 }
-function item(label,desc,action,id){
-  return '<button class="item" data-action="'+action+'" data-value="'+esc(id)+'"><span><strong>'+esc(label||'Ohne Titel')+'</strong><small>'+esc(desc)+'</small></span><i aria-hidden="true">›</i></button>';
+
+function writePreference(name, value) {
+  try { localStorage.setItem(name, value); }
+  catch { /* The project still lives in IndexedDB. */ }
 }
-function field(name,label,value,multi=true,id=name){
-  const attrs=' id="'+esc(id)+'" data-field="'+name+'"';
-  // HTML discards the first newline immediately after a textarea opening tag.
-  return '<label for="'+esc(id)+'">'+label+'</label>'+(multi?'<textarea rows="3"'+attrs+'>\n'+esc(value)+'</textarea>':'<input'+attrs+' value="'+esc(value)+'">');
-}
-function heading(kicker,title){return '<div class="eyebrow">'+esc(kicker)+'</div><h1 tabindex="-1">'+esc(title||'Ohne Titel')+'</h1>'}
-const navItems=[['Heute','◷'],['Geschichte','¶'],['Material','✧'],['Export','⇩']];
-function render(){
-  const s=active();
-  $('nav').innerHTML=navItems.map(([n,i])=>'<button data-action="go" data-value="'+n+'" '+((view===n||(view==='Szene'&&n==='Geschichte'))?'aria-current="page"':'')+'><b aria-hidden="true">'+i+'</b>'+n+'</button>').join('');
-  let h='';
-  if(view==='Heute'){
-    const hero=s
-      ?'<span class="eyebrow">Weiter bei · '+esc(s.part)+'</span><h2>'+esc(s.title||'Ohne Titel')+'</h2><p>'+esc(s.next||s.summary||'Was soll sich in dieser Szene verändern?')+'</p>'+btn('Weiterschreiben','open',s.id,'primary')
-      :'<h2>Noch keine Szene</h2>'+btn('Erste Szene anlegen','addScene','','primary');
-    h=heading('Schreibtisch',p.title)+'<section class="hero">'+hero+'</section><h2>Dein Manuskript</h2><p>'+p.scenes.length+' Szenen · '+p.scenes.filter(s=>s.text.trim()).length+' mit Text</p>'+item('Handlungsgerüst',p.premise||'Prämisse, Plot und Szenen','go','Geschichte')+item('Idee festhalten','Gedanken für später sammeln','ideas','');
-  }else if(view==='Geschichte'){
-    h=heading('Handlungsgerüst',p.title)+'<details><summary>Grundidee und Plot bearbeiten</summary>'+field('title','Projekttitel',p.title,false)+field('premise','Prämisse',p.premise)+field('theme','Thema oder zentrale Frage',p.theme)+field('plot','Plot und Wendepunkte',p.plot)+'</details>';
-    let part=null;
-    for(const sc of p.scenes){
-      if(part!==sc.part){part=sc.part;h+='<h2>'+esc(part||'Ohne Abschnitt')+'</h2>'}
-      h+=item(sc.title,sc.status+(sc.summary?' · '+sc.summary:''),'plan',sc.id);
-    }
-    h+='<p>'+btn('+ Szene anlegen','addScene')+'</p>';
-  }else if(view==='Szene'){
-    h=heading(s.part,s.title)+'<div class="tabs" role="group" aria-label="Szenenansicht">'+['Text','Plan','Überarbeiten'].map(t=>btn(t,'tab',t,t===tab?'selected':'','aria-pressed="'+(t===tab)+'"')).join('')+'</div>';
-    if(tab==='Text'){
-      h+='<details><summary>Szenenkontext</summary><p>'+esc([s.summary,s.purpose,s.question].filter(Boolean).join('\n\n')||'Ergänze den Kontext im Szenenplan.')+'</p>'+p.people.filter(c=>s.cast.includes(c.id)).map(c=>'<p><b>'+esc(c.name)+'</b> · '+esc(c.bio)+'</p>').join('')+'</details>'+field('text','Manuskript',s.text,true,'prose')+field('next','Beim nächsten Mal',s.next);
-    }else if(tab==='Plan'){
-      const position=p.scenes.indexOf(s);
-      h+=field('title','Szenentitel',s.title,false)+field('part','Abschnitt',s.part,false)+field('summary','Was geschieht?',s.summary)+field('purpose','Was verändert sich?',s.purpose)+field('question','Offene Frage',s.question)+'<label for="state">Arbeitsstand</label><select id="state" data-field="status">'+sceneStatuses.map(v=>'<option '+(s.status===v?'selected':'')+'>'+v+'</option>').join('')+'</select><h2>Figuren der Szene</h2>'+p.people.map(c=>'<label class="cast"><input type="checkbox" data-cast="'+esc(c.id)+'" '+(s.cast.includes(c.id)?'checked':'')+'> '+esc(c.name||'Neue Figur')+'</label>').join('')+btn('Figuren bearbeiten','scenePeople')+'<h2>Reihenfolge</h2><p id="scene-position" role="status">Szene '+(position+1)+' von '+p.scenes.length+'</p><div class="row">'+btn('Eine Szene früher','move','-1','',position===0?'disabled':'')+btn('Eine Szene später','move','1','',position===p.scenes.length-1?'disabled':'')+'</div>';
-      h+='<p>'+btn('Szene löschen','deleteScene','','error')+'</p>';
-    }else{
-      h+='<p>Halte vor einem neuen Durchgang die aktuelle Textfassung fest.</p>'+btn('Textfassung sichern','version')+field('question','Überarbeitungsfrage',s.question)+field('next','Nächster Schritt',s.next)+'<h2>Frühere Fassungen</h2>'+(s.versions.map((v,i)=>'<details><summary>'+esc(new Date(v.date).toLocaleString('de-DE'))+'</summary><p class="version-text">'+esc(v.text||'(Leerer Text)')+'</p>'+btn('Als aktuellen Text übernehmen','restore',i)+'</details>').reverse().join('')||'<p>Noch keine Fassung gesichert.</p>');
-    }
-  }else if(view==='Material'){
-    const cards=p.people.map(c=>{
-      const scenes=p.scenes.filter(sc=>sc.cast.includes(c.id));
-      return '<details '+(personId===c.id?'open':'')+' data-person="'+esc(c.id)+'">'+
-        '<summary>'+esc(c.name||'Neue Figur')+'</summary>'+
-        field('name','Name',c.name,false,'n'+c.id)+
-        field('bio','Motiv und Hintergrund',c.bio,true,'b'+c.id)+
-        scenes.map(sc=>item(sc.title,sc.part,'plan',sc.id)).join('')+
-        '<p>'+btn('Figur löschen','deletePerson','','error')+'</p>'+
-        '</details>';
-    }).join('');
-    h=heading(p.title,'Figuren und Ideen')+cards+btn('+ Figur anlegen','addPerson')+
-      field('ideas','Ideenspeicher',p.ideas);
-  }else if(view==='Regal'){
-    h=heading('Bücherregal','Deine Projekte')+projects.map(q=>item(q.title,q.scenes.length+' Szenen'+(q===p?' · geöffnet':'')+(saves.get(q.id)?.error?' · Änderungen nicht gespeichert':''),'switch',q.id)).join('')+'<form id="newProject"><h2>Neues Projekt</h2><label for="newTitle">Arbeitstitel</label><input id="newTitle" required maxlength="200"><p><button class="primary">Projekt anlegen</button></p></form>'+importUI();
-  }else{
-    h=heading(p.title,'Exportieren')+'<p>Speichere eine Datei. Für Feedback kannst du sie anschließend im Chat anhängen.</p>'+
-      item('Gesamtes Projekt','Markdown · Plot, Figuren, Szenen, Manuskript und Notizen','export','full')+
-      (s?item('Aktuelle Szene','Markdown · '+s.title+' samt Kontext','export','scene')+
-        item('Nur das Manuskript','Markdown · Lesefassung in Szenenreihenfolge','export','text'):'')+
-      item('Projektsicherung','JSON · einschließlich aller Textfassungen','export','backup')+importUI();
-  }
-  page.innerHTML=h;
-}
-function importUI(){return '<details><summary>Projektsicherung importieren</summary><label for="restoreFile">JSON-Datei als eigenes Projekt öffnen</label><input type="file" id="restoreFile" accept=".json,application/json"><div id="import-error" class="error" role="alert"></div></details>'}
-function appRoute(state=history.state){
-  return state?.app===key?state:null;
-}
-function recordRoute(replace){
-  const previous=appRoute();
-  const route={
-    app:key,
-    depth:previous?.depth??0,
-    projectId:p.id,
-    view,
-    sceneId:view==='Szene'?active().id:null,
-    tab:view==='Szene'?tab:null,
-  };
-  if(replace){
-    history.replaceState(route,'');
-    return;
-  }
-  if(previous&&['projectId','view','sceneId','tab'].every(name=>previous[name]===route[name]))return;
-  if(previous)history.replaceState({...previous,scrollTop:page.scrollTop,windowY:window.scrollY},'');
-  route.depth++;
-  history.pushState(route,'');
-}
-function showView({focusHeading=true,scrollTop=0,windowY=0}={}){
-  render();
-  $('#back').hidden=!appRoute()?.depth;
-  if(focusHeading)$('h1').focus({preventScroll:true});
-  page.scrollTop=scrollTop;
-  window.scrollTo(0,windowY);
-}
-function go(v,{focusHeading=true,replace=false}={}){
-  view=v;
-  recordRoute(replace);
-  showView({focusHeading});
-}
-function rememberProject(){
-  try{return localStorage.getItem(key)}
-  catch{return null}
-}
-function selectProject(q){
-  p=q;
-  try{localStorage.setItem(key,p.id)}catch{/* IndexedDB also works without this preference. */}
-  personId='';
-  savedCursor=null;
+
+function selectProject(q) {
+  p = q;
+  p.relations ??= [];
+  writePreference(key, p.id);
   updateSaveStatus();
 }
-function choose(q,navigationOptions){
-  selectProject(q);
-  go('Heute',navigationOptions);
+
+function editorKey() {
+  return key + ':cursor:' + JSON.stringify([p.id, entry.route.sceneId]);
 }
-function selectScene(id){
-  if(p.last===id)return;
-  p.last=id;
-  save();
+
+function rememberEditor() {
+  const prose = $('#prose');
+  if (!prose) return;
+  writePreference(editorKey(), JSON.stringify({
+    start: prose.selectionStart,
+    end: prose.selectionEnd,
+    direction: prose.selectionDirection,
+    scroll: prose.scrollTop,
+  }));
 }
-let backPending=false;
-function back(){
-  if(!appRoute()?.depth||backPending)return;
-  backPending=true;
-  history.back();
+
+function restoreEditor() {
+  const prose = $('#prose');
+  if (!prose) return;
+  const raw = readPreference(editorKey());
+  if (!raw) return;
+  try {
+    const {start, end, direction, scroll} = JSON.parse(raw);
+    prose.setSelectionRange(start, end, direction);
+    prose.scrollTop = scroll;
+  } catch { /* A missing or unreadable preference needs no migration. */ }
 }
-window.addEventListener('popstate',e=>{
-  backPending=false;
-  const route=appRoute(e.state);
-  if(!p||!route)return;
-  const q=projects.find(project=>project.id===route.projectId);
-  if(!q)return go('Heute',{replace:true});
-  if(q!==p)selectProject(q);
-  if(route.view==='Szene'){
-    if(!p.scenes.some(s=>s.id===route.sceneId))return go('Geschichte',{replace:true});
-    selectScene(route.sceneId);
-    tab=route.tab;
+
+function setWriting(value) {
+  writing = value;
+  document.body.classList.toggle('writing', value);
+  $('#done').hidden = !value;
+}
+
+function viewLabel(route) {
+  const q = projectFor(route);
+  if (route.view === 'Szene') return titleOf(q.scenes.find(s => s.id === route.sceneId));
+  if (route.view === 'Figur') return nameOf(q.people.find(c => c.id === route.personId));
+  if (route.view === 'Geschichte') return 'Szenen';
+  if (route.view === 'Regal') return 'Bücherregal';
+  if (route.view === 'Fassung') return 'Fassung';
+  if (route.view === 'Export') return 'Export';
+  return route.view;
+}
+
+function renderHeader() {
+  const isText = entry.route.view === 'Szene' && entry.route.tab === 'Text';
+  const parent = entry.parents.findLast(item => valid(item.route));
+  const backButton = $('#back');
+  backButton.hidden = !parent;
+  $('#back-label').textContent = parent ? viewLabel(parent.route) : '';
+  backButton.setAttribute('aria-label', parent ? 'Zurück zu „' + viewLabel(parent.route) + '“' : 'Zurück');
+  $('#context').hidden = !isText;
+  $('#project-menu').hidden = isText;
+  updateHeaderTitle();
+}
+
+function updateHeaderTitle() {
+  const compact = page.classList.contains('editor');
+  $('#header-title').textContent = $('h1')?.textContent ?? '';
+  $('#header-title').hidden = !compact && page.scrollTop < 78;
+}
+
+function renderNav() {
+  $('#areas').innerHTML = areas.map(area => link(area, home(p.id, area), {
+    cls: 'nav-link',
+    attrs: 'data-area="' + area + '"' + (entry.area === area ? ' aria-current="true"' : ''),
+  })).join('');
+}
+
+function rememberView(origin = document.activeElement) {
+  if (!entry) return;
+  rememberEditor();
+  const prior = positions.get(positionKey(entry));
+  const inside = page.contains(origin) || $('header').contains(origin);
+  const target = inside && origin !== $('h1') ? {
+    id: origin.id,
+    href: origin.getAttribute('href'),
+  } : prior?.target;
+  positions.set(positionKey(entry), {
+    top: page.scrollTop,
+    details: Array.from(page.querySelectorAll('details[id][open]'), item => item.id),
+    target,
+  });
+}
+
+function render({focus = true, restore = true, notice = ''} = {}) {
+  const {route, area} = entry;
+  document.body.dataset.view = route.view;
+  page.classList.toggle('editor', route.view === 'Szene' && route.tab === 'Text');
+  const current = currentScene();
+  page.innerHTML = (notice ? '<p class="notice" role="status">' + esc(notice) + '</p>' : '') + renderPage(p, route, {
+    projects, saveStates: saves, scene: route.view === 'Export' ? current ?? recent() : current, recent: recent(),
+  });
+  renderHeader();
+  renderNav();
+  const position = restore ? positions.get(positionKey(entry)) : null;
+  for (const id of position?.details ?? []) {
+    const details = document.getElementById(id);
+    if (details) details.open = true;
   }
-  view=route.view;
-  showView(route);
+  page.scrollTop = position?.top ?? 0;
+  updateHeaderTitle();
+  restoreEditor();
+  if (focus) {
+    const target = position?.target;
+    const control = (target?.id && document.getElementById(target.id)) ||
+      (target?.href && Array.from(page.querySelectorAll('a')).find(a => a.getAttribute('href') === target.href));
+    // Returning to a document restores its selection without reopening the keyboard.
+    (control?.id === 'prose' ? $('h1') : control || $('h1')).focus({preventScroll: true});
+  }
+  if (!['Regal', 'Export'].includes(route.view)) visits.set(tabKey(p.id, area), entry);
+}
+
+function show(next, options) {
+  $('#prose')?.blur();
+  const q = projectFor(next.route);
+  if (q !== p) selectProject(q);
+  entry = next;
+  setWriting(false);
+  render(options);
+}
+
+function makeEntry(route, area = defaultArea(route), parents = [], previousId = null, id = uid()) {
+  return {app: key, id, route, area, parents, previousId};
+}
+
+function commit(next, replace, options) {
+  history[replace ? 'replaceState' : 'pushState'](next, '', href(next.route));
+  show(next, options);
+}
+
+function go(route, {area = entry.area, child = true, origin, focus = true} = {}) {
+  if (!valid(route)) return;
+  const wasSheet = Boolean(appState()?.sheet);
+  if (!wasSheet) rememberView(origin);
+  hideSheet();
+  const parents = child ? [...entry.parents, summary(entry)] : [];
+  commit(makeEntry(route, area, parents, entry.id), wasSheet, {focus});
+}
+
+function switchArea(area, origin) {
+  const cached = visits.get(tabKey(p.id, area));
+  if (area === entry.area && entry.route.view === area) return;
+  rememberView(origin);
+  if (area === entry.area && !['Export', 'Regal'].includes(entry.route.view)) {
+    const root = entry.parents.find(parent => parent.route.view === area && valid(parent.route));
+    const next = makeEntry(home(p.id, area), area, [], entry.id);
+    if (root && positions.has(positionKey(root))) positions.set(positionKey(next), positions.get(positionKey(root)));
+    commit(next, false);
+    return;
+  }
+  if (!cached || !valid(cached.route)) {
+    commit(makeEntry(home(p.id, area), area, [], entry.id), false);
+    return;
+  }
+  const next = makeEntry(cached.route, area, cached.parents.filter(parent => valid(parent.route)), entry.id);
+  if (positions.has(positionKey(cached))) positions.set(positionKey(next), positions.get(positionKey(cached)));
+  commit(next, false);
+}
+
+function switchMode(tab) {
+  if (!sceneTabs.includes(tab) || entry.route.tab === tab) return;
+  rememberView();
+  commit({...entry, route: sceneRoute(p.id, currentScene().id, tab)}, true, {focus: false});
+  $('.tabs [aria-pressed="true"]').focus({preventScroll: true});
+}
+
+function back() {
+  if (backPending) return;
+  if (dialog.open) {
+    closeSheet();
+    return;
+  }
+  rememberView();
+  const index = entry.parents.findLastIndex(parent => valid(parent.route));
+  if (index < 0) return;
+  const parent = entry.parents[index];
+  if (parent.id === entry.previousId) {
+    backPending = true;
+    history.back();
+    return;
+  }
+  commit(makeEntry(parent.route, entry.area, entry.parents.slice(0, index), entry.previousId, parent.id), true);
+}
+
+function entryForUrl() {
+  const route = readRoute(location.hash);
+  if (valid(route)) {
+    const area = defaultArea(route);
+    const root = makeEntry(home(route.projectId, area), area);
+    if (route.view === 'Fassung') {
+      const revise = makeEntry(sceneRoute(route.projectId, route.sceneId, 'Überarbeiten'), area);
+      return makeEntry(route, area, [summary(root), summary(revise)]);
+    }
+    return makeEntry(route, area, route.view === area ? [] : [summary(root)]);
+  }
+  const fallback = projects.find(q => q.id === readPreference(key)) ?? projects[0];
+  return makeEntry(home(fallback.id));
+}
+
+function showSheet(name, opener = null) {
+  const s = currentScene();
+  if (!['project', 'context', 'cast', 'relation'].includes(name) || (name !== 'project' && !s)) return false;
+  sheetOpener = opener ?? document.querySelector('[data-action="sheet"][data-value="' + name + '"]');
+  returningToEditor = writing;
+  const [title, body] = renderSheet(name, p, s, offline);
+  $('#sheet-title').textContent = title;
+  sheetBody.innerHTML = body;
+  dialog.dataset.sheet = name;
+  dialog.showModal();
+  sheetBody.scrollTop = 0;
+  return true;
+}
+
+function openSheet(name, opener) {
+  if (dialog.open) return;
+  rememberView(opener);
+  if (showSheet(name, opener)) history.pushState({...entry, sheet: name}, '', href(entry.route));
+}
+
+function hideSheet({restoreFocus = false, resume = false} = {}) {
+  if (!dialog.open) return;
+  dialog.close();
+  if (restoreFocus) {
+    if (returningToEditor && resume && $('#prose')) {
+      $('#prose').focus({preventScroll: true});
+      restoreEditor();
+    } else {
+      if (returningToEditor) setWriting(false);
+      sheetOpener?.focus({preventScroll: true});
+      restoreEditor();
+    }
+  }
+  returningToEditor = false;
+  sheetOpener = null;
+}
+
+function closeSheet({resume = false, refresh = false} = {}) {
+  if (backPending) return;
+  const name = dialog.dataset.sheet;
+  hideSheet({restoreFocus: !refresh, resume});
+  if (refresh) {
+    render({focus: false});
+    (name === 'cast' ? $('#assign-cast') : $('#add-relation'))?.focus({preventScroll: true});
+  }
+  if (appState()?.sheet) {
+    backPending = true;
+    history.back();
+  }
+}
+
+window.addEventListener('popstate', event => {
+  backPending = false;
+  if (!p) return;
+  const state = appState(event.state);
+  if (state?.id === entry.id && href(state.route) === href(entry.route)) {
+    if (state.sheet && !dialog.open) showSheet(state.sheet);
+    if (!state.sheet && dialog.open) {
+      const name = dialog.dataset.sheet;
+      hideSheet({restoreFocus: true});
+      if (name === 'cast') {
+        render({focus: false});
+        $('#assign-cast')?.focus({preventScroll: true});
+      }
+    }
+    return;
+  }
+  if (!dialog.open) rememberView();
+  hideSheet();
+  if (state && valid(state.route)) {
+    const {sheet, ...next} = state;
+    show(next);
+    if (sheet) showSheet(sheet);
+    return;
+  }
+  const next = entryForUrl();
+  commit(next, true, {notice: readRoute(location.hash) && !valid(readRoute(location.hash))
+    ? 'Das verlinkte Projekt oder Ziel ist hier nicht verfügbar.' : ''});
 });
-function enableEdgeSwipe(){
-  if(navigator.standalone!==true&&!matchMedia('(display-mode: standalone)').matches)return;
+
+function enableEdgeSwipe() {
+  if (navigator.standalone !== true && !matchMedia('(display-mode: standalone)').matches) return;
   document.body.classList.add('edge-swipe');
   let start;
-  window.addEventListener('pointerdown',e=>{
-    start=null;
-    if(e.pointerType!=='touch'||!e.isPrimary||e.clientX>24||!appRoute()?.depth||
-      e.target.closest('input,textarea,select,[contenteditable]'))return;
-    start={id:e.pointerId,x:e.clientX,y:e.clientY};
+  window.addEventListener('pointerdown', event => {
+    start = null;
+    if (event.pointerType !== 'touch' || !event.isPrimary || event.clientX > 24 ||
+        !entry?.parents.length || dialog.open || event.target.closest('input,textarea,select,[contenteditable]')) return;
+    start = {id: event.pointerId, x: event.clientX, y: event.clientY};
   });
-  window.addEventListener('pointerup',e=>{
-    if(start?.id!==e.pointerId)return;
-    const distance=e.clientX-start.x;
-    const drift=Math.abs(e.clientY-start.y);
-    start=null;
-    if(distance>=64&&distance>drift*1.5)back();
+  window.addEventListener('pointerup', event => {
+    if (start?.id !== event.pointerId) return;
+    const distance = event.clientX - start.x;
+    const drift = Math.abs(event.clientY - start.y);
+    start = null;
+    if (distance >= 64 && distance > drift * 1.5) back();
   });
-  window.addEventListener('pointercancel',()=>{start=null});
-  window.addEventListener('popstate',()=>{start=null});
+  window.addEventListener('pointercancel', () => { start = null; });
+  window.addEventListener('popstate', () => { start = null; });
 }
-function version(s){s.versions.push({date:new Date().toISOString(),text:s.text})}
-function fitVisibleViewport(){
-  const viewport=window.visualViewport;
-  if(!viewport)return;
-  const style=document.documentElement.style;
-  function update(){
-    // The on-screen keyboard can resize and shift only the visual viewport.
-    if(viewport.scale===1&&viewport.height<window.innerHeight){
-      style.setProperty('--app-height',Math.round(viewport.height)+'px');
-      style.setProperty('--app-top',Math.round(viewport.offsetTop)+'px');
-    }else{
+
+function fitVisibleViewport() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const style = document.documentElement.style;
+  function update() {
+    // Safari can resize and shift the visual viewport without resizing the layout viewport.
+    if (viewport.scale === 1 && viewport.height < window.innerHeight) {
+      style.setProperty('--app-height', Math.round(viewport.height) + 'px');
+      style.setProperty('--app-top', Math.round(viewport.offsetTop) + 'px');
+    } else {
       style.removeProperty('--app-height');
       style.removeProperty('--app-top');
     }
   }
-  viewport.addEventListener('resize',update);
-  viewport.addEventListener('scroll',update);
+  viewport.addEventListener('resize', update);
+  viewport.addEventListener('scroll', update);
   update();
 }
-fitVisibleViewport();
-enableEdgeSwipe();
-document.addEventListener('click',e=>{
-  const b=e.target.closest('button');
-  if(!b||!p)return;
-  const a=b.dataset.action,v=b.dataset.value,s=active();
-  if(b.id==='shelf')return go('Regal');
-  if(a==='back')return back();
-  if(a==='go')go(v);
-  if(a==='scenePeople')go('Material');
-  if(a==='ideas'){go('Material');$('#ideas').focus()}
-  if(a==='switch')choose(projects.find(q=>q.id===v));
-  if(a==='plan'||a==='open'){
-    selectScene(v);
-    tab=a==='plan'?'Plan':'Text';
-    go('Szene');
-  }
-  if(a==='tab'){
-    tab=v;
-    recordRoute(true);
-    render();
-    $('.tabs [aria-pressed="true"]').focus({preventScroll:true});
-    if(v==='Text'&&savedCursor?.id===s.id)$('#prose').setSelectionRange(savedCursor.pos,savedCursor.pos);
-  }
-  if(a==='addScene'){const n=scene('Neue Szene',p.scenes.at(-1)?.part);p.scenes.push(n);p.last=n.id;save();tab='Plan';go('Szene');$('#title').select()}
-  if(a==='move'){
-    const from=p.scenes.indexOf(s),to=from+Number(v);
-    if(to<0||to>=p.scenes.length)return;
-    p.scenes.splice(from,1);
-    p.scenes.splice(to,0,s);
-    save();
-    $('#scene-position').textContent='Szene '+(to+1)+' von '+p.scenes.length;
-    const [earlier,later]=page.querySelectorAll('[data-action="move"]');
-    earlier.disabled=to===0;
-    later.disabled=to===p.scenes.length-1;
-    if(to===0)later.focus({preventScroll:true});
-    if(to===p.scenes.length-1)earlier.focus({preventScroll:true});
-  }
-  if(a==='deleteScene'){
-    const title=s.title||'Ohne Titel';
-    if(!window.confirm('Szene „'+title+'“ löschen?\n\nAuch ihr Text, ihre Notizen und früheren Fassungen werden gelöscht.'))return;
-    const index=p.scenes.indexOf(s);
-    p.scenes.splice(index,1);
-    p.last=(p.scenes[index]??p.scenes.at(-1))?.id??'';
-    if(savedCursor?.id===s.id)savedCursor=null;
-    save();
-    go('Geschichte',{replace:true});
-  }
-  if(a==='addPerson'){personId=uid();p.people.push({id:personId,name:'Neue Figur',bio:''});save();render();page.querySelector('details[open] input').select()}
-  if(a==='deletePerson'){
-    const card=b.closest('[data-person]');
-    const id=card.dataset.person;
-    const person=p.people.find(c=>c.id===id);
-    const name=person.name||'Neue Figur';
-    if(!window.confirm('Figur „'+name+'“ löschen?\n\nAuch ihre Zuordnungen zu Szenen werden entfernt.'))return;
-    p.people=p.people.filter(c=>c.id!==id);
-    for(const sc of p.scenes)sc.cast=sc.cast.filter(castId=>castId!==id);
-    if(personId===id)personId='';
-    const nextControl=card.nextElementSibling?.querySelector('summary')
-      ?? card.previousElementSibling?.querySelector('summary')
-      ?? page.querySelector('[data-action="addPerson"]');
-    card.remove();
-    save();
-    nextControl.focus();
-  }
-  if(a==='version'){version(s);save();render();$('[data-action="version"]').focus({preventScroll:true})}
-  if(a==='restore'){
-    const old=s.versions[Number(v)].text;
-    version(s);
-    s.text=old;
-    save();
-    tab='Text';
-    recordRoute(true);
-    render();
-    $('#prose').focus();
-  }
-  if(a==='export'){
-    const backup=v==='backup';
-    download(p.title+'-'+({backup:'Sicherung',full:'Projekt',scene:s?.title,text:'Manuskript'}[v])+(backup?'.json':'.md'),backup?JSON.stringify({format:'schreibwerkstatt',version:1,project:p},null,2):markdown(p,v,s),backup?'application/json':'text/markdown;charset=utf-8');
-  }
-});
-page.addEventListener('submit',e=>{
-  e.preventDefault();
-  const input=$('#newTitle'),title=input.value.trim();
-  if(!title){input.value='';input.reportValidity();return}
-  const q=project(title);projects.push(q);choose(q);save();
-});
-function editField(el){
-  const k=el.dataset.field;
-  const card=el.closest('[data-person]');
-  const owner=card?p.people.find(c=>c.id===card.dataset.person):view==='Szene'?active():p;
-  owner[k]=el.value;
-  if(card&&k==='name')card.querySelector('summary').textContent=el.value||'Neue Figur';
-  if(k==='title')$('h1').textContent=el.value||'Ohne Titel';
+
+function finishWriting() {
+  rememberEditor();
+  $('#prose')?.blur();
+  setWriting(false);
+  restoreEditor();
+  $('#context').focus({preventScroll: true});
+}
+
+function saveVersion(s) {
+  s.versions.push({date: new Date().toISOString(), text: s.text});
+}
+
+function addScene() {
+  const s = scene('Neue Szene', p.scenes.at(-1)?.part);
+  p.scenes.push(s);
+  if (p.scenes.length === 1) p.last = s.id;
   save();
+  go(sceneRoute(p.id, s.id, 'Plan'));
+  $('#title').select();
 }
-page.addEventListener('input',e=>{
-  if(e.target.matches('input[data-field],textarea[data-field]'))editField(e.target);
-});
-page.addEventListener('focusout',e=>{
-  if(e.target.id!=='prose')return;
-  const s=active();
-  if(s)savedCursor={id:s.id,pos:e.target.selectionStart};
-});
-page.addEventListener('change',async e=>{
-  const el=e.target;
-  if(el.matches('select[data-field]'))editField(el);
-  if(el.hasAttribute('data-cast')){const s=active(),id=el.dataset.cast;s.cast=el.checked?[...s.cast,id]:s.cast.filter(v=>v!==id);save()}
-  if(el.id==='restoreFile'&&el.files[0]){
-    const message=$('#import-error');
-    message.textContent='';
-    el.disabled=true;
-    try{
-      const q=unpack(await el.files[0].text());
-      if(!el.isConnected)return;
-      projects.push(q);
-      choose(q);
-      save();
-    }catch{
-      message.textContent='Diese Datei ist keine gültige Projektsicherung der Schreibwerkstatt.';
-      el.value='';
-    }finally{
-      el.disabled=false;
+
+function moveScene(s, offset) {
+  const from = p.scenes.indexOf(s), to = from + offset;
+  if (to < 0 || to >= p.scenes.length) return;
+  p.scenes.splice(from, 1);
+  p.scenes.splice(to, 0, s);
+  save();
+  $('#scene-position').textContent = 'Szene ' + (to + 1) + ' von ' + p.scenes.length;
+  const [earlier, later] = page.querySelectorAll('[data-action="move"]');
+  earlier.disabled = to === 0;
+  later.disabled = to === p.scenes.length - 1;
+  if (earlier.disabled) later.focus({preventScroll: true});
+  if (later.disabled) earlier.focus({preventScroll: true});
+}
+
+function deleteScene(s) {
+  if (!window.confirm('Szene „' + titleOf(s) + '“ löschen?\n\nAuch ihr Text, ihre Notizen, Bezüge und früheren Fassungen werden gelöscht.')) return;
+  const index = p.scenes.indexOf(s);
+  p.scenes.splice(index, 1);
+  p.relations = p.relations.filter(r => r.from !== s.id && r.to !== s.id);
+  if (p.last === s.id) p.last = (p.scenes[index] ?? p.scenes.at(-1))?.id ?? '';
+  save();
+  back();
+}
+
+function addPerson() {
+  const c = {id: uid(), name: 'Neue Figur', bio: ''};
+  p.people.push(c);
+  if (dialog.open && dialog.dataset.sheet === 'cast') currentScene().cast.push(c.id);
+  save();
+  go({...home(p.id, 'Figur'), personId: c.id});
+  $('#name').select();
+}
+
+function deletePerson() {
+  const id = entry.route.personId;
+  const c = p.people.find(person => person.id === id);
+  if (!window.confirm('Figur „' + nameOf(c) + '“ löschen?\n\nAuch ihre Zuordnungen zu Szenen werden entfernt.')) return;
+  p.people = p.people.filter(person => person !== c);
+  for (const s of p.scenes) s.cast = s.cast.filter(personId => personId !== id);
+  save();
+  back();
+}
+
+function restoreVersion(s) {
+  const old = s.versions[Number(entry.route.version)].text;
+  if (!window.confirm('Diese Fassung übernehmen? Die aktuelle Fassung wird vorher gesichert.')) return;
+  saveVersion(s);
+  s.text = old;
+  p.last = s.id;
+  writePreference(editorKey(), '');
+  save();
+  const origin = entry.parents.at(-1);
+  const parents = origin?.route.view === 'Szene' ? entry.parents.slice(0, -1) : entry.parents;
+  // A restored document stays within the scene's existing navigation hierarchy.
+  commit(makeEntry(sceneRoute(p.id, s.id), entry.area, parents, entry.previousId), true);
+}
+
+function exportProject(kind) {
+  const s = currentScene() ?? recent();
+  const backup = kind === 'backup';
+  download(p.title + '-' + ({backup: 'Sicherung', full: 'Projekt', scene: s?.title, text: 'Manuskript'}[kind]) +
+    (backup ? '.json' : '.md'), backup ? JSON.stringify({format: 'schreibwerkstatt', version: 1, project: p}, null, 2)
+    : markdown(p, kind, s), backup ? 'application/json' : 'text/markdown;charset=utf-8');
+}
+
+document.addEventListener('click', event => {
+  if (!p || event.defaultPrevented) return;
+  const anchor = event.target.closest('a[data-route]');
+  if (anchor) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (backPending) return;
+    const route = readRoute(anchor.hash);
+    if (anchor.hasAttribute('data-area')) {
+      switchArea(route.view, anchor);
+    } else if (anchor.hasAttribute('data-project')) {
+      go(route, {area: 'Heute', child: false, origin: anchor});
+    } else if (areas.includes(route.view)) {
+      go(route, {area: route.view, child: false, origin: anchor});
+      if (anchor.hasAttribute('data-ideas')) $('#ideas')?.focus();
+    } else {
+      go(route, {origin: anchor, focus: !anchor.hasAttribute('data-resume')});
+      if (anchor.hasAttribute('data-resume') && $('#prose')) {
+        $('#prose').focus({preventScroll: true});
+        restoreEditor();
+      }
     }
-  }
-});
-try{
-  if(!window.isSecureContext)throw Error('Unsicherer Kontext');
-  db=await import('./storage.js');
-  projects=await db.loadProjects(example);
-  const lastProject=rememberProject();
-  history.scrollRestoration='manual';
-  choose(projects.find(q=>q.id===lastProject)||projects[0],{focusHeading:false,replace:true});
-  $('#brand').hidden=true;
-  $('#shelf').hidden=false;
-}catch{
-  page.textContent=window.isSecureContext
-    ?'Die Werkstatt konnte den lokalen Speicher nicht öffnen. Erlaube Website-Daten im Browser und lade die Seite neu.'
-    :'Öffne die Schreibwerkstatt über HTTPS oder lokal über http://localhost.';
-}
-async function prepareOffline(){
-  const offline=$('#offline');
-  const unavailable='Offline-Modus nicht verfügbar';
-  if(!('serviceWorker' in navigator)){
-    offline.textContent=unavailable;
     return;
   }
-  try{
-    const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
-    if(registration.active){
-      offline.textContent='Offline bereit';
+
+  const button = event.target.closest('button[data-action]');
+  if (!button || backPending) return;
+  const {action, value} = button.dataset;
+  const s = currentScene();
+  switch (action) {
+    case 'back': back(); break;
+    case 'done': finishWriting(); break;
+    case 'sheet': openSheet(value, button); break;
+    case 'closeSheet': closeSheet({resume: true, refresh: dialog.dataset.sheet === 'cast'}); break;
+    case 'tab': switchMode(value); break;
+    case 'addScene': addScene(); break;
+    case 'move': moveScene(s, Number(value)); break;
+    case 'deleteScene': deleteScene(s); break;
+    case 'addPerson': addPerson(); break;
+    case 'deletePerson': deletePerson(); break;
+    case 'removeRelation':
+      p.relations.splice(Number(value), 1);
+      save();
+      rememberView();
+      render({focus: false});
+      $('#add-relation').focus({preventScroll: true});
+      break;
+    case 'version':
+      saveVersion(s);
+      save();
+      rememberView();
+      render();
+      break;
+    case 'compare':
+      $('.version-columns').dataset.showVersion = value;
+      for (const control of page.querySelectorAll('[data-action="compare"]')) {
+        control.setAttribute('aria-pressed', String(control === button));
+      }
+      break;
+    case 'restore': restoreVersion(s); break;
+    case 'export': exportProject(value); break;
+  }
+});
+
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeSheet({refresh: dialog.dataset.sheet === 'cast'});
+});
+
+let sheetDrag;
+$('#sheet-handle').addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return;
+  sheetDrag = {id: event.pointerId, y: event.clientY};
+  event.currentTarget.setPointerCapture(event.pointerId);
+});
+$('#sheet-handle').addEventListener('pointerup', event => {
+  if (sheetDrag?.id === event.pointerId && event.clientY - sheetDrag.y > 44) {
+    closeSheet({refresh: dialog.dataset.sheet === 'cast'});
+  }
+  sheetDrag = null;
+});
+$('#sheet-handle').addEventListener('pointercancel', () => { sheetDrag = null; });
+
+document.addEventListener('submit', event => {
+  if (event.target.id === 'newProject') {
+    event.preventDefault();
+    const input = $('#newTitle'), title = input.value.trim();
+    if (!title) {
+      input.value = '';
+      input.reportValidity();
       return;
     }
-    const worker=registration.installing||registration.waiting;
-    if(!worker){
-      offline.textContent=unavailable;
+    const q = project(title);
+    projects.push(q);
+    go(home(q.id), {area: 'Heute', child: false});
+    save();
+  }
+  if (event.target.id === 'relation-form') {
+    event.preventDefault();
+    const s = currentScene();
+    const target = p.scenes.find(sc => sc.id === $('#relation-target').value);
+    const [type, reverse] = $('#relation-direction').value.split(':');
+    if (!target || target === s || !Object.hasOwn(relationTypes, type)) return;
+    const [from, to] = reverse === '1' ? [target.id, s.id] : [s.id, target.id];
+    if (p.relations.some(r => r.from === from && r.to === to && r.type === type)) {
+      $('#relation-error').textContent = 'Dieser Bezug besteht bereits.';
       return;
     }
-    function updateOfflineStatus(){
-      if(worker.state==='activated')offline.textContent='Offline bereit';
-      if(worker.state==='redundant')offline.textContent=unavailable;
+    p.relations.push({from, to, type, note: $('#relation-note').value.trim()});
+    save();
+    closeSheet({refresh: true});
+  }
+});
+
+function editField(element) {
+  const {field} = element.dataset;
+  const owner = entry.route.view === 'Figur'
+    ? p.people.find(c => c.id === entry.route.personId)
+    : currentScene() ?? p;
+  owner[field] = element.value;
+  if (field === 'name' || (field === 'title' && owner !== p)) {
+    $('h1').textContent = owner.name || owner.title || (field === 'name' ? 'Neue Figur' : 'Ohne Titel');
+    updateHeaderTitle();
+  }
+  if (field === 'title' && owner === p) {
+    $('.eyebrow').textContent = p.title;
+    renderHeader();
+  }
+  if (field === 'text') {
+    p.last = owner.id;
+    rememberEditor();
+  }
+  save();
+}
+
+document.addEventListener('input', event => {
+  if (event.target.matches('input[data-field], textarea[data-field]')) editField(event.target);
+});
+
+page.addEventListener('focusin', event => {
+  if (event.target.id === 'prose') setWriting(true);
+});
+page.addEventListener('scroll', updateHeaderTitle, {passive: true});
+page.addEventListener('focusout', event => {
+  if (event.target.id === 'prose') rememberEditor();
+});
+window.addEventListener('pagehide', rememberEditor);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') rememberEditor();
+});
+
+document.addEventListener('change', async event => {
+  const el = event.target;
+  if (el.matches('select[data-field]')) editField(el);
+  if (el.hasAttribute('data-cast')) {
+    const s = currentScene(), id = el.dataset.cast;
+    s.cast = el.checked ? [...new Set([...s.cast, id])] : s.cast.filter(v => v !== id);
+    save();
+  }
+  if (el.id !== 'restoreFile' || !el.files[0]) return;
+  const message = $('#import-error');
+  message.textContent = '';
+  el.disabled = true;
+  try {
+    const q = unpack(await el.files[0].text());
+    if (!el.isConnected) return;
+    projects.push(q);
+    go(home(q.id), {area: 'Heute', child: false});
+    save();
+  } catch {
+    message.textContent = 'Diese Datei ist keine gültige Projektsicherung der Schreibwerkstatt.';
+    el.value = '';
+  } finally {
+    el.disabled = false;
+  }
+});
+
+function setOffline(message) {
+  offline = message;
+  if ($('#offline')) $('#offline').textContent = message;
+}
+
+async function prepareOffline() {
+  const unavailable = 'Offline-Modus nicht verfügbar';
+  if (!('serviceWorker' in navigator)) {
+    setOffline(unavailable);
+    return;
+  }
+  try {
+    const registration = await navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'});
+    if (registration.active) {
+      setOffline('Offline bereit');
+      return;
     }
-    worker.addEventListener('statechange',updateOfflineStatus);
+    const worker = registration.installing || registration.waiting;
+    if (!worker) {
+      setOffline(unavailable);
+      return;
+    }
+    function updateOfflineStatus() {
+      if (worker.state === 'activated') setOffline('Offline bereit');
+      if (worker.state === 'redundant') setOffline(unavailable);
+    }
+    worker.addEventListener('statechange', updateOfflineStatus);
     updateOfflineStatus();
-  }catch{
-    offline.textContent=unavailable;
+  } catch {
+    setOffline(unavailable);
   }
 }
-prepareOffline();
+
+fitVisibleViewport();
+enableEdgeSwipe();
+try {
+  if (!window.isSecureContext) throw Error('Unsicherer Kontext');
+  db = await import('./storage.js');
+  projects = await db.loadProjects(example);
+  history.scrollRestoration = 'manual';
+  const requested = readRoute(location.hash);
+  const saved = appState();
+  const notice = requested && !valid(requested) ? 'Das verlinkte Projekt oder Ziel ist hier nicht verfügbar.' : '';
+  $('#brand').hidden = true;
+  $('#save').hidden = false;
+  document.body.classList.add('ready');
+  if (saved && valid(saved.route) && href(saved.route) === location.hash) {
+    const {sheet, ...next} = saved;
+    show(next, {focus: false});
+    if (sheet) showSheet(sheet);
+  } else {
+    commit(entryForUrl(), true, {focus: false, notice});
+  }
+  prepareOffline();
+} catch (error) {
+  console.error(error);
+  page.textContent = window.isSecureContext
+    ? 'Die Werkstatt konnte den lokalen Speicher nicht öffnen. Erlaube Website-Daten im Browser und lade die Seite neu.'
+    : 'Öffne die Schreibwerkstatt über HTTPS oder lokal über http://localhost.';
+}

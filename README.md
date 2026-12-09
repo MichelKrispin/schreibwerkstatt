@@ -16,19 +16,23 @@ Wenn du später zur Werkstatt zurückkehrst, verwende dieselbe Adresse und dasse
 
 ## Arbeiten und sichern
 
-- **Heute** führt zur zuletzt geöffneten Szene.
+- **Heute** führt zur letzten Schreibstelle. Das Nachschlagen einer anderen Szene ändert die Schreibstelle nicht.
   Beim ersten Start ist das Beispielprojekt _Die Fundsache_ geöffnet.
-  Im **Bücherregal** kannst du ein eigenes Projekt anlegen und zwischen Projekten wechseln.
-  Über **Zurück** kommst du zur vorherigen Ansicht. In der installierten Web-App kannst du dafür auch vom linken Bildschirmrand nach rechts wischen.
+  Über **Projekt → Bücherregal** kannst du ein eigenes Projekt anlegen und zwischen Projekten wechseln.
+  Jeder Arbeitsbereich merkt sich seine Ansicht. Die Schaltfläche oben links nennt das Rücksprungziel.
+  In der installierten Web-App kannst du dafür auch vom linken Bildschirmrand nach rechts wischen.
 - Unter **Geschichte** bearbeitest du die Prämisse, den Plot und die Szenen.
   Im **Szenenplan** legst du die Reihenfolge, den Arbeitsstand und die beteiligten Figuren fest.
   Über **Szene löschen** entfernst du eine Szene samt Text, Notizen und früheren Fassungen.
-- Im Bereich **Text** schreibst du an der Szene.
-  Unter **Überarbeiten** kannst du eine Textfassung sichern oder wiederherstellen.
+- Im Bereich **Text** schreibst du an der Szene. **Kontext** zeigt Figuren, Bezüge und den nächsten Schritt über dem Manuskript.
+  Mit **Fertig** verlässt du den Schreibmodus.
+  Unter **Überarbeiten** kannst du eine Textfassung sichern, mit dem Manuskript vergleichen oder wiederherstellen.
   Beim Wiederherstellen wird vorher auch die aktuelle Fassung gesichert.
-- Unter **Material** sammelst du Figuren und Ideen.
+- Unter **Material** sammelst du Figuren und Ideen. Figurenprofile führen zu den Szenen, in denen die Figur auftritt.
   Über **Figur löschen** auf der geöffneten Figurenkarte entfernst du eine Figur samt ihren Szenenzuordnungen aus dem Projekt.
-- Unter **Export** lädst du Projekt, Szene oder Manuskript als Markdown herunter.
+- Unter **Plan → Bezüge** kannst du Szenen miteinander verknüpfen. Der Bezug erscheint bei beiden Szenen.
+  Szenen und Figuren haben eigene Adressen. Ein Link funktioniert dort, wo das dazugehörige Projekt lokal gespeichert ist.
+- Über **Projekt → Export und Sicherung** lädst du Projekt, Szene oder Manuskript als Markdown herunter.
   Eine **Projektsicherung** enthält das ganze Projekt einschließlich der früheren Textfassungen.
   Der Import einer JSON-Sicherung legt eine eigene Kopie im Bücherregal an.
 
@@ -38,4 +42,4 @@ Für einen Wechsel von Gerät, Profil oder Adresse exportiere deine Projekte als
 Bewahre die Sicherungen außerhalb des Repositorys auf.
 Wenn du die Website-Daten löschst, entfernst du auch die dort gespeicherten Projekte.
 
-Sobald im Fußbereich **Offline bereit** erscheint, kannst du die Werkstatt unter derselben Adresse ohne Verbindung öffnen und weiterarbeiten.
+Sobald im Projektmenü **Offline bereit** erscheint, kannst du die Werkstatt unter derselben Adresse ohne Verbindung öffnen und weiterarbeiten.

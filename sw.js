@@ -1,7 +1,7 @@
 const prefix='werkstatt:'+self.registration.scope+':';
-const cacheName=prefix+'7';
+const cacheName=prefix+'8';
 const index=new URL('./index.html',self.registration.scope).href;
-const files=['./index.html','./style.css','./app.js','./sample.js','./storage.js','./export.js','./app.webmanifest','./icon-192.png','./icon-512.png'];
+const files=['./index.html','./style.css','./app.js','./routes.js','./views.js','./sample.js','./storage.js','./export.js','./app.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(files.map(url=>new Request(url,{cache:'reload'})))));
 });
@@ -18,6 +18,7 @@ self.addEventListener('fetch',event=>{
   if(request.mode==='navigate'){
     const url=new URL(request.url);
     url.search='';
+    url.hash='';
     if(url.href!==self.registration.scope&&url.href!==index)return;
     resource=index;
   }

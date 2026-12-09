@@ -1,11 +1,15 @@
 export const uid = () => crypto.randomUUID();
 export const sceneStatuses = ['Skizze','Rohfassung','Überarbeitet'];
+export const relationTypes = {
+  setup: ['Bereitet vor', 'Löst auf'],
+  continuation: ['Wird fortgesetzt in', 'Setzt fort'],
+};
 export function scene(title='Neue Szene',part='Teil 1'){
   return {id:uid(),title,part,status:'Skizze',summary:'',purpose:'',question:'',cast:[],text:'',next:'',versions:[]};
 }
 export function project(title){
   const first=scene();
-  return {id:uid(),title,premise:'',theme:'',plot:'',scenes:[first],people:[],ideas:'',last:first.id,rev:0};
+  return {id:uid(),title,premise:'',theme:'',plot:'',scenes:[first],people:[],ideas:'',relations:[],last:first.id,rev:0};
 }
 export function example(){
   const p=project('Die Fundsache');

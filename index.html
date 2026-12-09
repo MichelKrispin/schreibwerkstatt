@@ -13,8 +13,16 @@
 <body>
   <header>
     <div id="brand" class="brand"><span class="mark" aria-hidden="true">¶</span> Schreibwerkstatt</div>
-    <button id="back" data-action="back" hidden><span aria-hidden="true">‹</span> Zurück</button>
-    <button id="shelf" hidden>Bücherregal</button>
+    <button id="back" class="quiet" data-action="back" hidden><span class="chevron" aria-hidden="true">‹</span><span id="back-label"></span></button>
+    <div class="header-center">
+      <span id="header-title" hidden></span>
+      <span id="save" hidden></span>
+    </div>
+    <div class="header-actions">
+      <button id="project-menu" class="quiet" data-action="sheet" data-value="project" aria-haspopup="dialog" hidden>Projekt</button>
+      <button id="context" class="quiet" data-action="sheet" data-value="context" aria-haspopup="dialog" hidden>Kontext</button>
+      <button id="done" class="quiet" data-action="done" hidden>Fertig</button>
+    </div>
   </header>
   <aside id="save-error" hidden>
     <p id="save-error-text" role="alert"></p>
@@ -24,11 +32,15 @@
     <p>Werkstatt wird geöffnet …</p>
     <p class="help">Öffne die Werkstatt über HTTPS oder einen lokalen Webserver mit aktiviertem JavaScript.</p>
   </main>
-  <footer>
-    <span id="save" role="status"></span>
-    <span id="offline"></span>
-  </footer>
-  <nav aria-label="Arbeitsbereiche"></nav>
+  <nav id="areas" aria-label="Arbeitsbereiche"></nav>
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div id="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h2 id="sheet-title"></h2>
+      <button class="quiet" type="button" data-action="closeSheet" autofocus>Schließen</button>
+    </div>
+    <div id="sheet-body"></div>
+  </dialog>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

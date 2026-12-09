@@ -1,4 +1,4 @@
-import {sceneStatuses,uid} from './sample.js';
+import {relationTypes,sceneStatuses,uid} from './sample.js';
 
 export function download(name,content,type){
   const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');
@@ -10,8 +10,13 @@ export function markdown(p,kind,selected){
   if(kind==='text')return '# '+p.title+'\n\n'+scenes.filter(s=>s.text.trim()).map(s=>'## '+s.title+'\n\n'+s.text).join('\n\n');
   const field=(title,text)=>text?'\n\n### '+title+'\n\n'+text:'';
   const people=kind==='scene'?p.people.filter(c=>selected.cast.includes(c.id)):p.people;
+  const sceneRelations=s=>(p.relations??[]).filter(r=>r.from===s.id||r.to===s.id).map(r=>{
+    const incoming=r.to===s.id;
+    const target=p.scenes.find(sc=>sc.id===(incoming?r.from:r.to));
+    return '- '+relationTypes[r.type][Number(incoming)]+': '+target.title+(r.note?' — '+r.note:'');
+  }).join('\n');
   return '# '+p.title+field('Prämisse',p.premise)+field('Thema',p.theme)+field('Plot',p.plot)+field('Figuren',people.map(c=>c.name+' — '+c.bio).join('\n\n'))+
-    scenes.map(s=>'\n\n## '+s.part+' / '+s.title+'\n\nStand: '+s.status+field('Figuren der Szene',people.filter(c=>s.cast.includes(c.id)).map(c=>c.name).join(', '))+field('Zusammenfassung',s.summary)+field('Absicht',s.purpose)+field('Offene Frage',s.question)+field('Manuskript',s.text)+field('Nächster Schritt',s.next)).join('')+(kind==='full'?field('Ideenspeicher',p.ideas):'');
+    scenes.map(s=>'\n\n## '+s.part+' / '+s.title+'\n\nStand: '+s.status+field('Figuren der Szene',people.filter(c=>s.cast.includes(c.id)).map(c=>c.name).join(', '))+field('Zusammenfassung',s.summary)+field('Absicht',s.purpose)+field('Offene Frage',s.question)+field('Bezüge',sceneRelations(s))+field('Manuskript',s.text)+field('Nächster Schritt',s.next)).join('')+(kind==='full'?field('Ideenspeicher',p.ideas):'');
 }
 export function unpack(raw){
   const {format,version,project:p}=JSON.parse(raw)??{};
@@ -26,5 +31,10 @@ export function unpack(raw){
   if(personIds.size!==p.people.length||sceneIds.size!==p.scenes.length||!hasValidLastScene||
     !p.scenes.every(s=>sceneStatuses.includes(s.status)&&Array.isArray(s.cast)&&s.cast.every(id=>personIds.has(id))&&
       Array.isArray(s.versions)&&s.versions.every(v=>strings(v,['date','text'])&&Number.isFinite(Date.parse(v.date)))))throw invalid();
-  return {...p,id:uid(),rev:0,title:p.title+' (Import)'};
+  const relations=p.relations===undefined?[]:p.relations;
+  if(!Array.isArray(relations)||!relations.every(r=>strings(r,['from','to','type','note'])&&
+    r.from!==r.to&&sceneIds.has(r.from)&&sceneIds.has(r.to)&&Object.hasOwn(relationTypes,r.type)))throw invalid();
+  const relationKeys=relations.map(r=>JSON.stringify([r.from,r.to,r.type]));
+  if(new Set(relationKeys).size!==relations.length)throw invalid();
+  return {...p,relations,id:uid(),rev:0,title:p.title+' (Import)'};
 }
