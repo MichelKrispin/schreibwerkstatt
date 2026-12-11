@@ -24,6 +24,19 @@ function actionRow(label, description, action, value) {
     '"><span><strong>' + esc(label) + '</strong><small>' + esc(description) + '</small></span><i aria-hidden="true">›</i></button>';
 }
 
+const backupStatus = '<p class="help" data-backup-status role="status"></p>';
+
+export const typeOptions = {
+  size: [['1rem', 'Klein'], ['1.1875rem', 'Mittel'], ['1.375rem', 'Groß'], ['1.625rem', 'Sehr groß']],
+  spacing: [['1.35', 'Eng'], ['1.65', 'Normal'], ['1.95', 'Weit']],
+};
+
+function typeSelect(setting, label) {
+  return '<label for="type-' + setting + '">' + label + '</label><select id="type-' + setting +
+    '" data-type-setting="' + setting + '">' + typeOptions[setting].map(([value, name]) =>
+      '<option value="' + value + '">' + name + '</option>').join('') + '</select>';
+}
+
 function field(name, label, value, {id = name, rows = 3, cls = ''} = {}) {
   const attrs = ' id="' + id + '" class="' + cls + '" data-field="' + name + '"';
   return '<label for="' + id + '"' + (id === 'prose' ? ' class="sr-only"' : '') + '>' + label + '</label>' +
@@ -155,9 +168,13 @@ export function renderPage(p, route, {projects, saveStates, scene, recent}) {
         });
       }
       return heading('Geschichte', p.title) +
-        '<details id="plot-fields"><summary>Grundidee und Plot bearbeiten</summary>' +
+        '<label for="scene-search">Szenen durchsuchen</label>' +
+        '<input type="search" id="scene-search" placeholder="Titel oder Manuskripttext" autocomplete="off">' +
+        '<p id="search-status" class="search-status help" role="status"></p><div id="search-results" hidden></div>' +
+        button('Weitere Treffer', 'moreHits', {attrs: 'id="more-hits" hidden'}) +
+        '<div id="scene-overview"><details id="plot-fields"><summary>Grundidee und Plot bearbeiten</summary>' +
         field('title', 'Projekttitel', p.title, {rows: 0}) + field('premise', 'Prämisse', p.premise) +
-        field('theme', 'Thema oder zentrale Frage', p.theme) + field('plot', 'Plot und Wendepunkte', p.plot) + '</details>' + list +
+        field('theme', 'Thema oder zentrale Frage', p.theme) + field('plot', 'Plot und Wendepunkte', p.plot) + '</details>' + list + '</div>' +
         '<p>' + button('+ Szene anlegen', 'addScene', {cls: 'primary'}) + '</p>';
     }
     case 'Szene': return renderScene(p, scene, route.tab);
@@ -190,7 +207,24 @@ export function renderPage(p, route, {projects, saveStates, scene, recent}) {
         actionRow('Gesamtes Projekt', 'Markdown · Plot, Figuren, Szenen, Manuskript und Bezüge', 'export', 'full') +
         (scene ? actionRow('Aktuelle Szene', 'Markdown · ' + titleOf(scene) + ' samt Kontext', 'export', 'scene') +
           actionRow('Nur das Manuskript', 'Markdown · Lesefassung in Szenenreihenfolge', 'export', 'text') : '') +
-        actionRow('Projektsicherung', 'JSON · einschließlich aller Textfassungen', 'export', 'backup') + importUI();
+        actionRow('Projektsicherung', 'JSON · einschließlich aller Textfassungen', 'export', 'backup') + backupStatus + importUI();
+  }
+}
+
+// Match the original string so offsets also work with umlauts and UTF-16 selections.
+export function* sceneMatches(project, query) {
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  for (const scene of project.scenes) {
+    for (const field of ['title', 'text']) {
+      // Text controls normalize imported line endings before exposing selection offsets.
+      const source = field === 'text' ? scene.text.replace(/\r\n?/g, '\n') : scene.title.replace(/[\r\n]/g, '');
+      for (const match of source.matchAll(pattern)) {
+        const start = match.index, end = start + match[0].length;
+        const left = Math.max(0, start - 32), right = Math.min(source.length, end + 48);
+        yield {scene, field, start, end, text: match[0], snippet: (left ? '…' : '') + source.slice(left, right) +
+          (right < source.length ? '…' : '')};
+      }
+    }
   }
 }
 
@@ -199,7 +233,12 @@ export function renderSheet(name, p, s, offline) {
     case 'project':
       return ['Projekt', link('Bücherregal', home(p.id, 'Regal')) +
         link('Export und Sicherung', {...home(p.id, 'Export'), sceneId: s?.id}) +
+        actionRow('Projektsicherung herunterladen', 'JSON · einschließlich aller Textfassungen', 'export', 'backup') + backupStatus +
         '<p class="help" id="offline">' + esc(offline) + '</p>'];
+    case 'appearance':
+      return ['Texteinstellungen', typeSelect('size', 'Schriftgröße') + typeSelect('spacing', 'Zeilenabstand') +
+        '<p class="type-preview" aria-label="Textvorschau">' +
+        esc(s.text.trim().slice(0, 140) || 'Mit der ersten Zeile beginnt die Geschichte. Wie viel Platz soll zwischen den Zeilen bleiben?') + '</p>'];
     case 'context':
       return ['Szenenkontext',
         '<dl class="context">' + summaryText('Was geschieht?', s.summary) + summaryText('Was verändert sich?', s.purpose) +

@@ -1,5 +1,5 @@
 const prefix='werkstatt:'+self.registration.scope+':';
-const cacheName=prefix+'8';
+const cacheName=prefix+'11';
 const index=new URL('./index.html',self.registration.scope).href;
 const files=['./index.html','./style.css','./app.js','./routes.js','./views.js','./sample.js','./storage.js','./export.js','./app.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{

@@ -1,7 +1,7 @@
 import {example, project, scene, relationTypes, uid} from './sample.js';
 import {download, markdown, unpack} from './export.js';
 import {areas, defaultArea, home, href, readRoute, routeExists, sceneRoute, sceneTabs} from './routes.js';
-import {esc, link, nameOf, renderPage, renderSheet, titleOf} from './views.js';
+import {esc, link, nameOf, renderPage, renderSheet, sceneMatches, titleOf, typeOptions} from './views.js';
 
 const $ = selector => document.querySelector(selector);
 const page = $('#page');
@@ -25,7 +25,7 @@ const valid = route => routeExists(projectFor(route), route);
 const appState = (state = history.state) => state?.app === key && state.route ? state : null;
 const tabKey = (id, area) => JSON.stringify([id, area]);
 const positionKey = state => JSON.stringify([state.id, href(state.route)]);
-const summary = s => ({id: s.id, route: s.route});
+const summary = s => ({id: s.id, route: s.route, match: s.match});
 function updateSaveStatus(){
   const state=saves.get(p.id);
   const error=state?.error;
@@ -76,6 +76,28 @@ function writePreference(name, value) {
   catch { /* The project still lives in IndexedDB. */ }
 }
 
+const typeSettings = {};
+const defaultTypeLayout = Object.values(typeOptions).map(options => options[1][0]).join(' ');
+const typeLayout = () => Object.values(typeSettings).join(' ');
+for (const [setting, options] of Object.entries(typeOptions)) {
+  const stored = readPreference(key + ':type:' + setting);
+  typeSettings[setting] = options.some(([value]) => value === stored) ? stored : options[1][0];
+  document.documentElement.style.setProperty('--type-' + setting, typeSettings[setting]);
+}
+
+function updateBackupStatus() {
+  const nodes = document.querySelectorAll('[data-backup-status]');
+  if (!nodes.length) return;
+  const stamp = Date.parse(readPreference(key + ':backup:' + p.id));
+  const label = Number.isFinite(stamp)
+    ? 'Letzter Sicherungsdownload gestartet am ' + new Date(stamp).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'}) + ' Uhr.'
+    : 'Noch kein Sicherungsdownload auf diesem Gerät erfasst.';
+  for (const node of nodes) node.textContent = label;
+}
+window.addEventListener('storage', event => {
+  if (p && (event.key === null || event.key === key + ':backup:' + p.id)) updateBackupStatus();
+});
+
 function selectProject(q) {
   p = q;
   p.relations ??= [];
@@ -89,25 +111,53 @@ function editorKey() {
 
 function rememberEditor() {
   const prose = $('#prose');
-  if (!prose) return;
+  // Looking up a hit leaves the saved writing position intact.
+  if (!prose || entry.match?.tab === 'Text') return;
   writePreference(editorKey(), JSON.stringify({
     start: prose.selectionStart,
     end: prose.selectionEnd,
     direction: prose.selectionDirection,
     scroll: prose.scrollTop,
+    layout: typeLayout(),
   }));
 }
 
-function restoreEditor() {
+function revealProsePosition(prose, offset) {
+  // Measure the wrapped prefix without changing the manuscript or its undo history.
+  const measure = document.createElement('textarea');
+  measure.className = 'manuscript measure-prefix';
+  measure.style.width = prose.getBoundingClientRect().width + 'px';
+  measure.tabIndex = -1;
+  measure.setAttribute('aria-hidden', 'true');
+  measure.value = prose.value.slice(0, offset) + '\u200b';
+  prose.after(measure);
+  prose.scrollTop = measure.scrollHeight - prose.clientHeight / 2;
+  measure.remove();
+}
+
+function restoreEditor(focusMatch = false) {
   const prose = $('#prose');
-  if (!prose) return;
+  const {match, route} = entry;
+  if (match && match.tab === route.tab) {
+    const field = match.tab === 'Text' ? prose : $('#title');
+    if (field && field.value.slice(match.start, match.end) === match.text) {
+      field.setSelectionRange(match.start, match.end);
+      if (focusMatch) field.focus();
+      if (field === prose) revealProsePosition(prose, match.start);
+      return focusMatch;
+    }
+  }
+  if (!prose) return false;
   const raw = readPreference(editorKey());
-  if (!raw) return;
-  try {
-    const {start, end, direction, scroll} = JSON.parse(raw);
-    prose.setSelectionRange(start, end, direction);
-    prose.scrollTop = scroll;
-  } catch { /* A missing or unreadable preference needs no migration. */ }
+  if (raw) {
+    try {
+      const {start, end, direction, scroll, layout = defaultTypeLayout} = JSON.parse(raw);
+      prose.setSelectionRange(start, end, direction);
+      if (layout === typeLayout()) prose.scrollTop = scroll;
+      else revealProsePosition(prose, direction === 'backward' ? prose.selectionStart : prose.selectionEnd);
+    } catch { /* A missing or unreadable preference needs no migration. */ }
+  }
+  return false;
 }
 
 function setWriting(value) {
@@ -135,6 +185,7 @@ function renderHeader() {
   $('#back-label').textContent = parent ? viewLabel(parent.route) : '';
   backButton.setAttribute('aria-label', parent ? 'Zurück zu „' + viewLabel(parent.route) + '“' : 'Zurück');
   $('#context').hidden = !isText;
+  $('#appearance').hidden = !isText;
   $('#project-menu').hidden = isText;
   updateHeaderTitle();
 }
@@ -163,12 +214,14 @@ function rememberView(origin = document.activeElement) {
   } : prior?.target;
   positions.set(positionKey(entry), {
     top: page.scrollTop,
+    search: $('#scene-search')?.value,
+    shown: $('#search-results')?.childElementCount,
     details: Array.from(page.querySelectorAll('details[id][open]'), item => item.id),
     target,
   });
 }
 
-function render({focus = true, restore = true, notice = ''} = {}) {
+function render({focus = true, focusMatch = false, restore = true, notice = ''} = {}) {
   const {route, area} = entry;
   document.body.dataset.view = route.view;
   page.classList.toggle('editor', route.view === 'Szene' && route.tab === 'Text');
@@ -178,15 +231,20 @@ function render({focus = true, restore = true, notice = ''} = {}) {
   });
   renderHeader();
   renderNav();
+  updateBackupStatus();
   const position = restore ? positions.get(positionKey(entry)) : null;
+  if (position?.search && $('#scene-search')) {
+    $('#scene-search').value = position.search;
+    updateSceneSearch(position.shown);
+  }
   for (const id of position?.details ?? []) {
     const details = document.getElementById(id);
     if (details) details.open = true;
   }
   page.scrollTop = position?.top ?? 0;
   updateHeaderTitle();
-  restoreEditor();
-  if (focus) {
+  const focusedMatch = restoreEditor(focusMatch);
+  if (focus && !focusedMatch) {
     const target = position?.target;
     const control = (target?.id && document.getElementById(target.id)) ||
       (target?.href && Array.from(page.querySelectorAll('a')).find(a => a.getAttribute('href') === target.href));
@@ -214,13 +272,14 @@ function commit(next, replace, options) {
   show(next, options);
 }
 
-function go(route, {area = entry.area, child = true, origin, focus = true} = {}) {
+function go(route, {area = entry.area, child = true, origin, focus = true, match} = {}) {
   if (!valid(route)) return;
   const wasSheet = Boolean(appState()?.sheet);
   if (!wasSheet) rememberView(origin);
   hideSheet();
   const parents = child ? [...entry.parents, summary(entry)] : [];
-  commit(makeEntry(route, area, parents, entry.id), wasSheet, {focus});
+  const next = {...makeEntry(route, area, parents, entry.id), match};
+  commit(next, wasSheet, {focus, focusMatch: Boolean(match)});
 }
 
 function switchArea(area, origin) {
@@ -238,7 +297,8 @@ function switchArea(area, origin) {
     commit(makeEntry(home(p.id, area), area, [], entry.id), false);
     return;
   }
-  const next = makeEntry(cached.route, area, cached.parents.filter(parent => valid(parent.route)), entry.id);
+  const parents = cached.parents.filter(parent => valid(parent.route));
+  const next = {...makeEntry(cached.route, area, parents, entry.id), match: cached.match};
   if (positions.has(positionKey(cached))) positions.set(positionKey(next), positions.get(positionKey(cached)));
   commit(next, false);
 }
@@ -265,7 +325,8 @@ function back() {
     history.back();
     return;
   }
-  commit(makeEntry(parent.route, entry.area, entry.parents.slice(0, index), entry.previousId, parent.id), true);
+  const next = makeEntry(parent.route, entry.area, entry.parents.slice(0, index), entry.previousId, parent.id);
+  commit({...next, match: parent.match}, true);
 }
 
 function entryForUrl() {
@@ -285,12 +346,18 @@ function entryForUrl() {
 
 function showSheet(name, opener = null) {
   const s = currentScene();
-  if (!['project', 'context', 'cast', 'relation'].includes(name) || (name !== 'project' && !s)) return false;
+  if (!['project', 'context', 'appearance', 'cast', 'relation'].includes(name) || (name !== 'project' && !s)) return false;
   sheetOpener = opener ?? document.querySelector('[data-action="sheet"][data-value="' + name + '"]');
   returningToEditor = writing;
   const [title, body] = renderSheet(name, p, s, offline);
   $('#sheet-title').textContent = title;
   sheetBody.innerHTML = body;
+  if (name === 'appearance') {
+    for (const control of sheetBody.querySelectorAll('[data-type-setting]')) {
+      control.value = typeSettings[control.dataset.typeSetting];
+    }
+  }
+  updateBackupStatus();
   dialog.dataset.sheet = name;
   dialog.showModal();
   sheetBody.scrollTop = 0;
@@ -384,22 +451,71 @@ function enableEdgeSwipe() {
   window.addEventListener('popstate', () => { start = null; });
 }
 
+function keepFieldVisible(field) {
+  const scroller = field.closest('#page, #sheet-body');
+  if (!scroller) return;
+  const bounds = scroller.getBoundingClientRect();
+  const rect = field.getBoundingClientRect();
+  const gap = 8;
+  if (rect.height > bounds.height - 2 * gap) {
+    // Let the browser track the caret within a tall textarea already in view.
+    if (rect.top >= bounds.bottom || rect.bottom <= bounds.top) scroller.scrollTop += rect.top - bounds.top;
+  } else if (rect.bottom > bounds.bottom - gap) {
+    scroller.scrollTop += rect.bottom - bounds.bottom + gap;
+  } else if (rect.top < bounds.top + gap) {
+    scroller.scrollTop += rect.top - bounds.top - gap;
+  }
+}
+
 function fitVisibleViewport() {
   const viewport = window.visualViewport;
   if (!viewport) return;
   const style = document.documentElement.style;
+  const touch = matchMedia('(any-pointer: coarse)');
+  let width = window.innerWidth;
+  let restingHeight = window.innerHeight;
+  let lastField = null;
+  let lastHeight = 0;
+  let frame = 0;
+
   function update() {
-    // Safari can resize and shift the visual viewport without resizing the layout viewport.
-    if (viewport.scale === 1 && viewport.height < window.innerHeight) {
-      style.setProperty('--app-height', Math.round(viewport.height) + 'px');
-      style.setProperty('--app-top', Math.round(viewport.offsetTop) + 'px');
+    frame = 0;
+    const field = document.activeElement;
+    const editing = field?.matches('textarea, input:not([type]), input[type="text"], input[type="search"]');
+    if (!editing || width !== window.innerWidth) {
+      restingHeight = window.innerHeight;
+      width = window.innerWidth;
+    }
+
+    // Safari shrinks the visual viewport. Other browsers can resize both viewports.
+    const height = Math.round(viewport.height);
+    const obscured = Math.max(restingHeight, window.innerHeight) - height;
+    const keyboardOpen = touch.matches && editing && viewport.scale === 1 && obscured > 100;
+    document.body.classList.toggle('keyboard-open', Boolean(keyboardOpen));
+    if (viewport.scale === 1 && height < window.innerHeight) {
+      style.setProperty('--app-height', height + 'px');
+      style.setProperty('--app-top', Math.max(0, Math.round(viewport.offsetTop)) + 'px');
     } else {
       style.removeProperty('--app-height');
       style.removeProperty('--app-top');
     }
+
+    // Keep the focused form field inside its own scroll area as the keyboard slides in.
+    if (keyboardOpen && field.id !== 'prose' && (field !== lastField || height !== lastHeight)) {
+      keepFieldVisible(field);
+    }
+    lastField = keyboardOpen ? field : null;
+    lastHeight = height;
   }
-  viewport.addEventListener('resize', update);
-  viewport.addEventListener('scroll', update);
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+  viewport.addEventListener('resize', schedule);
+  viewport.addEventListener('scroll', schedule);
+  window.addEventListener('resize', schedule);
+  window.addEventListener('pageshow', schedule);
+  document.addEventListener('focusin', schedule);
+  document.addEventListener('focusout', schedule);
   update();
 }
 
@@ -487,6 +603,35 @@ function exportProject(kind) {
   download(p.title + '-' + ({backup: 'Sicherung', full: 'Projekt', scene: s?.title, text: 'Manuskript'}[kind]) +
     (backup ? '.json' : '.md'), backup ? JSON.stringify({format: 'schreibwerkstatt', version: 1, project: p}, null, 2)
     : markdown(p, kind, s), backup ? 'application/json' : 'text/markdown;charset=utf-8');
+  if (backup) {
+    writePreference(key + ':backup:' + p.id, new Date().toISOString());
+    updateBackupStatus();
+  }
+}
+
+const searchPageSize = 30;
+function updateSceneSearch(limit = searchPageSize) {
+  const query = $('#scene-search').value.trim();
+  const results = $('#search-results');
+  $('#scene-overview').hidden = Boolean(query);
+  results.hidden = !query;
+  let html = '', count = 0, more = false;
+  if (query) {
+    for (const hit of sceneMatches(p, query)) {
+      if (count === limit) { more = true; break; }
+      const titleHit = hit.field === 'title';
+      html += link(titleOf(hit.scene), sceneRoute(p.id, hit.scene.id, titleHit ? 'Plan' : 'Text'), {
+        description: (titleHit ? 'Szenentitel · ' : '') + hit.snippet,
+        attrs: 'id="hit-' + count + '" data-start="' + hit.start + '" data-end="' + hit.end +
+          '" data-match="' + esc(hit.text) + '"',
+      });
+      count++;
+    }
+  }
+  results.innerHTML = html;
+  $('#more-hits').hidden = !more;
+  $('#search-status').textContent = !query ? '' : !count ? 'Keine passenden Szenen gefunden.' :
+    more ? count + ' Treffer angezeigt. Weitere Treffer verfügbar.' : count + ' Treffer';
 }
 
 document.addEventListener('click', event => {
@@ -501,6 +646,9 @@ document.addEventListener('click', event => {
       switchArea(route.view, anchor);
     } else if (anchor.hasAttribute('data-project')) {
       go(route, {area: 'Heute', child: false, origin: anchor});
+    } else if (anchor.hasAttribute('data-match')) {
+      const {start, end, match} = anchor.dataset;
+      go(route, {origin: anchor, match: {tab: route.tab, start: Number(start), end: Number(end), text: match}});
     } else if (areas.includes(route.view)) {
       go(route, {area: route.view, child: false, origin: anchor});
       if (anchor.hasAttribute('data-ideas')) $('#ideas')?.focus();
@@ -524,6 +672,12 @@ document.addEventListener('click', event => {
     case 'sheet': openSheet(value, button); break;
     case 'closeSheet': closeSheet({resume: true, refresh: dialog.dataset.sheet === 'cast'}); break;
     case 'tab': switchMode(value); break;
+    case 'moreHits': {
+      const count = $('#search-results').childElementCount;
+      updateSceneSearch(count + searchPageSize);
+      $('#hit-' + count)?.focus();
+      break;
+    }
     case 'addScene': addScene(); break;
     case 'move': moveScene(s, Number(value)); break;
     case 'deleteScene': deleteScene(s); break;
@@ -608,6 +762,12 @@ function editField(element) {
   const owner = entry.route.view === 'Figur'
     ? p.people.find(c => c.id === entry.route.personId)
     : currentScene() ?? p;
+  const matchTab = entry.match?.tab;
+  if ((matchTab === 'Text' && field === 'text') || (matchTab === 'Plan' && field === 'title')) {
+    delete entry.match;
+    const state = appState();
+    if (state?.id === entry.id) history.replaceState({...state, match: undefined}, '');
+  }
   owner[field] = element.value;
   if (field === 'name' || (field === 'title' && owner !== p)) {
     $('h1').textContent = owner.name || owner.title || (field === 'name' ? 'Neue Figur' : 'Ohne Titel');
@@ -625,6 +785,7 @@ function editField(element) {
 }
 
 document.addEventListener('input', event => {
+  if (event.target.id === 'scene-search') updateSceneSearch();
   if (event.target.matches('input[data-field], textarea[data-field]')) editField(event.target);
 });
 
@@ -642,6 +803,13 @@ document.addEventListener('visibilitychange', () => {
 
 document.addEventListener('change', async event => {
   const el = event.target;
+  if (el.matches('select[data-type-setting]')) {
+    const setting = el.dataset.typeSetting;
+    typeSettings[setting] = el.value;
+    document.documentElement.style.setProperty('--type-' + setting, el.value);
+    writePreference(key + ':type:' + setting, el.value);
+    restoreEditor();
+  }
   if (el.matches('select[data-field]')) editField(el);
   if (el.hasAttribute('data-cast')) {
     const s = currentScene(), id = el.dataset.cast;

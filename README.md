@@ -22,9 +22,11 @@ Wenn du später zur Werkstatt zurückkehrst, verwende dieselbe Adresse und dasse
   Jeder Arbeitsbereich merkt sich seine Ansicht. Die Schaltfläche oben links nennt das Rücksprungziel.
   In der installierten Web-App kannst du dafür auch vom linken Bildschirmrand nach rechts wischen.
 - Unter **Geschichte** bearbeitest du die Prämisse, den Plot und die Szenen.
+  Mit **Szenen durchsuchen** findest du Wörter und Sätze im Titel oder Manuskript. Tippe auf einen Treffer, um die Fundstelle zu öffnen.
   Im **Szenenplan** legst du die Reihenfolge, den Arbeitsstand und die beteiligten Figuren fest.
   Über **Szene löschen** entfernst du eine Szene samt Text, Notizen und früheren Fassungen.
 - Im Bereich **Text** schreibst du an der Szene. **Kontext** zeigt Figuren, Bezüge und den nächsten Schritt über dem Manuskript.
+  Unter **Aa** stellst du Schriftgröße und Zeilenabstand für das Manuskript ein. Die Auswahl gilt auf diesem Gerät auch für andere Projekte.
   Mit **Fertig** verlässt du den Schreibmodus.
   Unter **Überarbeiten** kannst du eine Textfassung sichern, mit dem Manuskript vergleichen oder wiederherstellen.
   Beim Wiederherstellen wird vorher auch die aktuelle Fassung gesichert.
@@ -34,6 +36,7 @@ Wenn du später zur Werkstatt zurückkehrst, verwende dieselbe Adresse und dasse
   Szenen und Figuren haben eigene Adressen. Ein Link funktioniert dort, wo das dazugehörige Projekt lokal gespeichert ist.
 - Über **Projekt → Export und Sicherung** lädst du Projekt, Szene oder Manuskript als Markdown herunter.
   Eine **Projektsicherung** enthält das ganze Projekt einschließlich der früheren Textfassungen.
+  Im Projektmenü siehst du, wann du auf diesem Gerät zuletzt den Download einer Projektsicherung gestartet hast.
   Der Import einer JSON-Sicherung legt eine eigene Kopie im Bücherregal an.
 
 Die Werkstatt speichert automatisch in IndexedDB.
